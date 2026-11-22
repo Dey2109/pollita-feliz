@@ -463,10 +463,11 @@ async function descargar(e, item, tipo) {
     if (!url) return mostrarToast('Archivo no disponible', 'error'); // evita abrir una pestaña en blanco
     if (tipo === 'youtube' || tipo === 'vimeo' || tipo === 'enlace') { window.open(url, '_blank', 'noopener'); return; }
     try {
-        const blob = await (await fetch(url)).blob();
-        const a = el('a', { href: URL.createObjectURL(blob), download: item.titulo.replace(/[^a-z0-9]/gi, '_') + '.' + (url.split('.').pop().split('?')[0] || 'bin') });
+        const resp = await fetch(url), blob = await resp.blob();
+        const ext = extensionDe(blob.type || resp.headers?.get?.('content-type'), url, tipo);  // el tipo real del archivo decide la extensión
+        const a = el('a', { href: URL.createObjectURL(blob), download: `${nombreSeguro(item.titulo)}.${ext}` });
         document.body.append(a); a.click(); a.remove();
-        URL.revokeObjectURL(a.href);
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000); // revocar al instante cancelaría la descarga en algunos navegadores
         mostrarToast('Descarga iniciada', 'success');
     } catch { window.open(url, '_blank', 'noopener'); } // si CORS bloquea, abrimos el archivo directo
 }
@@ -741,6 +742,22 @@ function medidasExport(bmp, ed) {
     const k = Math.min(1, 4096 / Math.max(W, H));   // tope de seguridad: nunca más de 4096 px por lado
     return [Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k))];
 }
+
+// ---- Nombre y extensión de un archivo descargado ----
+// La extensión sale del TIPO REAL del contenido (image/jpeg -> jpg), no de la dirección: las fotos ahora se sirven desde
+// ".../file/<código>", que no termina en ".jpg", y mirar lo que hay tras el último punto daba basura.
+const EXT_MIME = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv' };
+const EXT_CONOCIDAS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'mp4', 'webm', 'mov', 'ogv'];
+function extensionDe(mime, url = '', tipo = '') {
+    const porMime = EXT_MIME[String(mime || '').split(';')[0].trim().toLowerCase()];
+    if (porMime) return porMime;                                  // 1) el tipo del contenido manda
+    let ruta = ''; try { ruta = new URL(url, 'http://localhost').pathname; } catch { /* sin URL válida */ }
+    const m = ruta.match(/\.([a-z0-9]{2,5})$/i);                  // 2) si no, la extensión de la RUTA (nunca del dominio ni de lo que va tras "?")
+    if (m && EXT_CONOCIDAS.includes(m[1].toLowerCase())) return m[1].toLowerCase();
+    return tipo === 'video' ? 'mp4' : 'jpg';                      // 3) último recurso, según lo que sabemos de la publicación
+}
+// Deja letras (con tildes y ñ) y números; lo demás pasa a "_". Así el título nunca rompe el nombre del archivo.
+const nombreSeguro = (t) => String(t || '').replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'archivo';
 /* ==== fin utilidades puras ==== */
 
 // ---------- Cola de subida ----------
@@ -1315,7 +1332,7 @@ function pintarGridPrivado() {
 }
 async function descargarPrivado(item) {
     try {
-        const a = el('a', { href: await urlDe(item, 'archivo'), download: item.meta.nombre || item.meta.titulo });
+        const a = el('a', { href: await urlDe(item, 'archivo'), download: `${nombreSeguro(item.meta.titulo)}.${extensionDe(item.meta.mime, '', item.meta.tipo)}` }); // extensión según lo que realmente se guardó
         document.body.append(a); a.click(); a.remove();
     } catch (e) { console.error(e); mostrarToast('No se pudo descifrar el archivo', 'error'); }
 }
