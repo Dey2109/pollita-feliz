@@ -1,23 +1,26 @@
 # 🎞️ Pollita Feliz
 
-Galería compartida de fotos y videos con estética de cuarto oscuro. Sitio estático (HTML + CSS + JS, sin compilar).
+Galería compartida de fotos y videos con estética de cuarto oscuro, más **álbumes privados cifrados** y **español / inglés**.
+Sitio estático (HTML + CSS + JS, sin compilar).
 
 ## Estructura
 
 ```
 PollitaF/
-├── index.html          Página única: portada, galería, modales y lightbox
+├── index.html            Página única: portada, galería, álbumes privados, modales y lightbox
+├── 404.html              Página de error con la misma estética (sirve en cualquier ruta)
+├── manifest.webmanifest  Datos para instalar el sitio como app
 ├── css/
-│   └── style.css       Todo el diseño (variables de color al inicio)
+│   └── style.css         Todo el diseño (variables de color al inicio)
 ├── js/
-│   ├── config.js       Firebase, App Check y dirección del Worker (NO hay secretos)
-│   └── script.js       Toda la lógica: Firestore, subidas, filtros, likes, papelera...
-├── img/
-│   ├── logo.png        Ícono de la pestaña
-│   └── preview.png     Imagen que se ve al compartir el link (1200x630)
-├── backend/            Lo que NO es la página: se pega en otros servicios
-│   ├── worker.js       Servidor en Cloudflare: guarda el token de Telegram
-│   └── firestore.rules Reglas de seguridad: se pegan en Firebase -> Firestore -> Reglas
+│   ├── config.js         Firebase, App Check y dirección del Worker (NO hay secretos). Es TUYO: no viene en el zip
+│   ├── script.js         Lógica: Firestore, subidas, filtros, reacciones, editor, álbumes privados
+│   ├── cripto.js         Cifrado de los álbumes privados (WebCrypto: PBKDF2 + AES-GCM)
+│   └── i18n.js           Diccionario y funciones de idiomas (español / inglés)
+├── img/                  Íconos, favicon y la imagen para compartir el link (preview.png)
+├── backend/              Lo que NO es la página: se pega en otros servicios
+│   ├── worker.js         Servidor en Cloudflare: guarda el token de Telegram
+│   └── firestore.rules   Reglas de seguridad: se pegan en Firebase -> Firestore -> Reglas
 ├── .gitignore
 └── README.md
 ```
@@ -25,15 +28,25 @@ PollitaF/
 ## Dónde vive cada cosa
 | Qué | Dónde | ¿Secreto? |
 |---|---|---|
-| Fotos y videos | Telegram (vía Worker) y Catbox (>20 MB) | No |
+| Fotos y videos públicos | Telegram (vía Worker) y Catbox (>20 MB) | No |
+| Archivos de álbumes privados | Telegram (vía Worker), **cifrados en el navegador** | Ilegibles sin tu secreto |
 | Datos de cada publicación | Firebase Firestore | No |
 | Token del bot y chat id | Cloudflare (Variables and Secrets) | **SÍ** |
 | firebaseConfig, clave de App Check, URL del Worker | `js/config.js` | No (son públicos) |
 
 **Regla de oro:** ningún secreto en este repositorio. Antes de cada commit: `git grep -n "botToken"` no debe devolver nada.
 
+## Álbumes privados (resumen)
+Una llave maestra aleatoria cifra cada archivo en el navegador; esa llave se guarda "envuelta" con tu frase o PIN y con una clave de
+recuperación. Sin el secreto y sin la clave de recuperación, **nadie** puede recuperar el contenido. Se bloquean solos por inactividad.
+Para apagar la función: `ALBUMES_PRIVADOS = false` en `js/script.js`.
+
+## Idiomas
+Los textos están escritos en español en el código y `tx('texto')` devuelve su traducción. El diccionario está en `js/i18n.js`.
+Para añadir otro idioma: copia el objeto `EN`, tradúcelo y añádelo a `DICCIONARIOS`.
+
 ## Probar en local
-1. Abrir con la extensión *Live Server* de VS Code (`http://127.0.0.1:5500`).
+1. Abrir con *Live Server* de VS Code (`http://127.0.0.1:5500`).
 2. App Check imprime un *debug token* en la consola: registrarlo en Firebase -> App Check -> Apps -> Administrar tokens de depuración.
 
 ## Publicar
@@ -41,4 +54,4 @@ PollitaF/
 
 ## Al cambiar algo del backend
 - `backend/worker.js`: copiarlo en Cloudflare (Edit code) y *Deploy*.
-- `backend/firestore.rules`: copiarlo en Firebase (con tu UID de admin) y *Publicar*.
+- `backend/firestore.rules`: copiarlo en Firebase (conservando tu UID de admin) y *Publicar*.

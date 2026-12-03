@@ -36,5 +36,16 @@
         <a href="https://dey2109.github.io/pollita-feliz/">Volver a la galería</a>
     </main>
     <div class="tira" aria-hidden="true"></div>
+    <script>
+        // Idioma: el que se eligió en el sitio (pf_idioma) o, si no, el del navegador.
+        (function () {
+            var g = null; try { g = localStorage.getItem('pf_idioma'); } catch (e) { }
+            var en = g ? g === 'en' : (navigator.language || '').toLowerCase().indexOf('en') === 0;
+            if (!en) return;
+            document.documentElement.lang = 'en'; document.title = 'Lost frame · Pollita Feliz';
+            var T = { '.kicker': 'Frame not found', '.lema': 'This frame was never developed: the page you are looking for does not exist or was moved.', 'a': 'Back to the gallery' };
+            for (var s in T) document.querySelector(s).textContent = T[s];
+        })();
+    </script>
 </body>
 </html>

@@ -30,10 +30,11 @@
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <a class="skip-link" href="#contenido" data-i18n>Saltar al contenido</a>
 
     <!-- PORTADA CENTRADA -->
     <header>
+        <button class="btn-idioma" id="btn-idioma" type="button" title="Cambiar a inglés" aria-label="Cambiar a inglés">EN</button>
         <button class="btn-tema" id="btn-tema" title="Cambiar tema" aria-label="Cambiar tema"><i class="fas fa-circle-half-stroke"></i></button>
         <button class="btn-admin" id="btn-admin" title="Admin"><i class="fas fa-lock"></i></button>
         <div class="masthead">
@@ -44,37 +45,37 @@
                     <path d="M20 4 L20 11 M36 20 L29 20 M20 36 L20 29 M4 20 L11 20" stroke="#FF5A1F" stroke-width="1.5"/>
                 </svg>
             </span>
-            <p class="kicker">Rollo n.º 01 · 35 mm · ISO 400</p>
+            <p class="kicker" data-i18n>Rollo n.º 01 · 35 mm · ISO 400</p>
             <h1>Pollita <em>Feliz</em></h1>
-            <p class="lema">Un rollo de recuerdos para revelar entre todos.</p>
+            <p class="lema" data-i18n>Un rollo de recuerdos para revelar entre todos.</p>
         </div>
     </header>
 
     <main id="contenido" tabindex="-1">
         <!-- Dos secciones: la galería pública y los álbumes privados (cifrados) -->
-        <nav class="vistas" aria-label="Secciones">
-            <button type="button" class="vista active" data-vista="publico" aria-pressed="true"><i class="fas fa-images"></i> <span>Galería</span></button>
-            <button type="button" class="vista" data-vista="privado" aria-pressed="false"><i class="fas fa-lock"></i> <span>Álbumes privados</span></button>
+        <nav class="vistas" aria-label="Secciones" data-i18n-attr="aria-label">
+            <button type="button" class="vista active" data-vista="publico" aria-pressed="true"><i class="fas fa-images"></i> <span data-i18n>Galería</span></button>
+            <button type="button" class="vista" data-vista="privado" aria-pressed="false"><i class="fas fa-lock"></i> <span data-i18n>Álbumes privados</span></button>
         </nav>
 
         <div id="vista-publica">
-            <div class="toolbar"><h2>Galería</h2></div>
+            <div class="toolbar"><h2 data-i18n>Galería</h2></div>
 
             <div class="controles">
-                <input type="search" id="buscador" class="buscador" placeholder="Busca un recuerdo por su título…" aria-label="Buscar por título">
-                <button class="btn-add" id="btn-abrir-modal"><i class="fas fa-plus"></i> Subir</button>
+                <input type="search" id="buscador" class="buscador" placeholder="Busca un recuerdo por su título…" aria-label="Buscar por título" data-i18n-attr="placeholder,aria-label">
+                <button class="btn-add" id="btn-abrir-modal"><i class="fas fa-plus"></i> <span data-i18n>Subir</span></button>
             </div>
 
             <div class="filtros">
-                <button class="filtro active" data-filtro="todo">Todo</button>
-                <button class="filtro" data-filtro="imagen">Imágenes</button>
-                <button class="filtro" data-filtro="video">Videos</button>
-                <button class="filtro" data-filtro="papelera" id="filtro-papelera" hidden><i class="fas fa-trash-can"></i> Papelera</button>
-                <label class="orden-wrap"><span>Orden</span>
-                    <select id="orden" aria-label="Ordenar la galería">
-                        <option value="subida">Recién subidas</option>
-                        <option value="foto">Fecha de la foto</option>
-                        <option value="queridas">Más queridas</option>
+                <button class="filtro active" data-filtro="todo" data-i18n>Todo</button>
+                <button class="filtro" data-filtro="imagen" data-i18n>Imágenes</button>
+                <button class="filtro" data-filtro="video" data-i18n>Videos</button>
+                <button class="filtro" data-filtro="papelera" id="filtro-papelera" hidden><i class="fas fa-trash-can"></i> <span data-i18n>Papelera</span></button>
+                <label class="orden-wrap"><span data-i18n>Orden</span>
+                    <select id="orden" aria-label="Ordenar la galería" data-i18n-attr="aria-label">
+                        <option value="subida" data-i18n>Recién subidas</option>
+                        <option value="foto" data-i18n>Fecha de la foto</option>
+                        <option value="queridas" data-i18n>Más queridas</option>
                     </select>
                 </label>
             </div>
@@ -87,78 +88,78 @@
             <div id="galeria-grid" class="grid"></div>
 
             <div id="paginacion" class="pagination" style="display:none;">
-                <button id="btn-anterior" aria-label="Página anterior"><i class="fas fa-chevron-left"></i></button>
+                <button id="btn-anterior" aria-label="Página anterior" data-i18n-attr="aria-label"><i class="fas fa-chevron-left"></i></button>
                 <span id="pagina-info" aria-live="polite">1 / 1</span>
-                <button id="btn-siguiente" aria-label="Página siguiente"><i class="fas fa-chevron-right"></i></button>
+                <button id="btn-siguiente" aria-label="Página siguiente" data-i18n-attr="aria-label"><i class="fas fa-chevron-right"></i></button>
             </div>
 
             <p id="empty-state" class="empty" style="display:none;">🐣 Aún no hay nada. Sé el primero.</p>
         </div>
 
         <!-- ÁLBUMES PRIVADOS: todo lo que se sube aquí se cifra en el navegador antes de salir -->
-        <section id="vista-privada" hidden aria-label="Álbumes privados">
+        <section id="vista-privada" hidden aria-label="Álbumes privados" data-i18n-attr="aria-label">
             <div id="priv-lista-wrap">
-                <div class="toolbar"><h2>Álbumes privados</h2></div>
-                <p class="priv-intro">Lo que guardes aquí se <strong>cifra en tu navegador</strong> antes de subirse. Solo tú, con tu frase o PIN, puedes verlo, y no aparece en la galería pública.</p>
+                <div class="toolbar"><h2 data-i18n>Álbumes privados</h2></div>
+                <p class="priv-intro" data-i18n-html>Lo que guardes aquí se <strong>cifra en tu navegador</strong> antes de subirse. Solo tú, con tu frase o PIN, puedes verlo, y no aparece en la galería pública.</p>
                 <div id="priv-lista" class="album-lista"></div>
                 <div class="priv-acciones">
-                    <button type="button" id="btn-crear-album" class="btn-add"><i class="fas fa-plus"></i> <span>Crear álbum</span></button>
-                    <button type="button" id="btn-abrir-codigo" class="btn-cancel"><i class="fas fa-key"></i> <span>Abrir con un código</span></button>
+                    <button type="button" id="btn-crear-album" class="btn-add"><i class="fas fa-plus"></i> <span data-i18n>Crear álbum</span></button>
+                    <button type="button" id="btn-abrir-codigo" class="btn-cancel"><i class="fas fa-key"></i> <span data-i18n>Abrir con un código</span></button>
                 </div>
             </div>
             <div id="priv-album" hidden>
                 <div class="priv-barra">
                     <h2 id="priv-nombre"></h2>
                     <div class="priv-botones">
-                        <button type="button" id="priv-subir" class="btn-add"><i class="fas fa-plus"></i> <span>Subir</span></button>
-                        <button type="button" id="priv-codigo" class="btn-cancel"><i class="fas fa-key"></i> <span>Código</span></button>
-                        <button type="button" id="priv-bloquear" class="btn-cancel"><i class="fas fa-lock"></i> <span>Bloquear</span></button>
-                        <button type="button" id="priv-eliminar" class="btn-cancel danger"><i class="fas fa-trash"></i> <span>Eliminar álbum</span></button>
+                        <button type="button" id="priv-subir" class="btn-add"><i class="fas fa-plus"></i> <span data-i18n>Subir</span></button>
+                        <button type="button" id="priv-codigo" class="btn-cancel"><i class="fas fa-key"></i> <span data-i18n>Código</span></button>
+                        <button type="button" id="priv-bloquear" class="btn-cancel"><i class="fas fa-lock"></i> <span data-i18n>Bloquear</span></button>
+                        <button type="button" id="priv-eliminar" class="btn-cancel danger"><i class="fas fa-trash"></i> <span data-i18n>Eliminar álbum</span></button>
                     </div>
                 </div>
-                <p id="priv-lectura" class="priv-nota" hidden>Estás en un dispositivo distinto del que creó el álbum: puedes verlo y descargarlo, pero no subir ni borrar.</p>
+                <p id="priv-lectura" class="priv-nota" hidden data-i18n>Estás en un dispositivo distinto del que creó el álbum: puedes verlo y descargarlo, pero no subir ni borrar.</p>
                 <div id="priv-grid" class="grid"></div>
-                <p id="priv-vacio" class="empty" hidden>Este álbum está vacío. Sube tu primera foto o video.</p>
+                <p id="priv-vacio" class="empty" hidden data-i18n>Este álbum está vacío. Sube tu primera foto o video.</p>
             </div>
         </section>
     </main>
 
     <!-- MODAL SUBIR -->
-    <div id="modal-subida" class="modal" role="dialog" aria-modal="true" aria-label="Subir al rollo">
+    <div id="modal-subida" class="modal" role="dialog" aria-modal="true" aria-label="Subir al rollo" data-i18n-attr="aria-label">
         <div class="modal-box">
-            <button class="modal-close" id="btn-cerrar-modal" aria-label="Cerrar">&times;</button>
+            <button class="modal-close" id="btn-cerrar-modal" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
             <h3 id="subida-titulo">Subir al rollo</h3>
-            <p id="priv-aviso-subida" class="priv-nota" hidden>Se cifrará en tu navegador antes de salir. Máximo 19 MB por archivo.</p>
+            <p id="priv-aviso-subida" class="priv-nota" hidden data-i18n>Se cifrará en tu navegador antes de salir. Máximo 19 MB por archivo.</p>
             <div class="tabs">
-                <button class="tab active" data-tipo="archivo"><i class="fas fa-upload"></i> Archivo</button>
-                <button class="tab" data-tipo="link"><i class="fas fa-link"></i> Link</button>
+                <button class="tab active" data-tipo="archivo"><i class="fas fa-upload"></i> <span data-i18n>Archivo</span></button>
+                <button class="tab" data-tipo="link"><i class="fas fa-link"></i> <span data-i18n>Link</span></button>
             </div>
             <form id="form-subida">
                 <div class="field">
-                    <label for="video-titulo">Título</label>
-                    <input type="text" id="video-titulo" placeholder="Ponle nombre a este recuerdo" maxlength="50" required>
+                    <label for="video-titulo" data-i18n>Título</label>
+                    <input type="text" id="video-titulo" placeholder="Ponle nombre a este recuerdo" maxlength="50" required data-i18n-attr="placeholder">
                 </div>
                 <div id="seccion-archivo">
                     <div class="field">
-                        <label>Archivos (máx 200MB c/u)</label>
+                        <label data-i18n>Archivos (máx 200MB c/u)</label>
                         <div class="drop-zone" id="drop-zone">
                             <i class="fas fa-cloud-upload-alt"></i>
-                            <p>Arrastra o haz clic · puedes elegir varios</p>
+                            <p data-i18n>Arrastra o haz clic · puedes elegir varios</p>
                             <input type="file" id="video-archivo" multiple accept="video/mp4,video/webm,image/jpeg,image/png,image/gif,image/webp">
                         </div>
                         <small id="file-name"></small>
                         <!-- Vista previa de lo elegido, con botón para editar cada imagen -->
-                        <div id="previas" class="previas" aria-label="Archivos elegidos"></div>
+                        <div id="previas" class="previas" aria-label="Archivos elegidos" data-i18n-attr="aria-label"></div>
                     </div>
                 </div>
                 <div id="seccion-link" style="display:none;">
                     <div class="field">
-                        <label for="video-link">Link de cualquier web</label>
+                        <label for="video-link" data-i18n>Link de cualquier web</label>
                         <input type="url" id="video-link" placeholder="https://...">
                     </div>
                 </div>
                 <!-- Cola de subida: una fila por archivo, con su barra, cancelar y reintentar -->
-                <ul id="cola-subida" class="cola" aria-live="polite" aria-label="Archivos en la cola de subida"></ul>
+                <ul id="cola-subida" class="cola" aria-live="polite" aria-label="Archivos en la cola de subida" data-i18n-attr="aria-label"></ul>
                 <button type="submit" class="btn-submit" id="btn-submit">Publicar</button>
             </form>
         </div>
@@ -173,8 +174,8 @@
             <form id="pin-form" autocomplete="off">
                 <input type="password" id="pin-modal-input" class="pin-input" placeholder="Clave" autocomplete="off">
                 <div class="modal-actions">
-                    <button type="button" id="pin-modal-cancel" class="btn-cancel">Cancelar</button>
-                    <button type="submit" id="pin-modal-confirm" class="btn-ok">Confirmar</button>
+                    <button type="button" id="pin-modal-cancel" class="btn-cancel" data-i18n>Cancelar</button>
+                    <button type="submit" id="pin-modal-confirm" class="btn-ok" data-i18n>Confirmar</button>
                 </div>
             </form>
         </div>
@@ -186,7 +187,7 @@
             <h3 id="confirm-modal-title">¿Seguro?</h3>
             <p id="confirm-modal-message">Esta acción no se puede deshacer.</p>
             <div class="modal-actions">
-                <button id="confirm-modal-cancel" class="btn-cancel">Cancelar</button>
+                <button id="confirm-modal-cancel" class="btn-cancel" data-i18n>Cancelar</button>
                 <button id="confirm-modal-ok" class="btn-danger">Eliminar</button>
             </div>
         </div>
@@ -195,18 +196,18 @@
     <!-- ÁLBUM PRIVADO: crear -->
     <div id="album-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="album-titulo">
         <div class="modal-box">
-            <button type="button" class="modal-close" id="album-cerrar" aria-label="Cerrar">&times;</button>
-            <h3 id="album-titulo">Nuevo álbum privado</h3>
-            <p class="priv-nota">Lo que subas se <strong>cifra en tu navegador</strong> antes de salir: ni Telegram, ni Firebase, ni el dueño del sitio pueden verlo. Si olvidas tu secreto <em>y</em> pierdes la clave de recuperación, nadie podrá recuperarlo.</p>
+            <button type="button" class="modal-close" id="album-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+            <h3 id="album-titulo" data-i18n>Nuevo álbum privado</h3>
+            <p class="priv-nota" data-i18n-html>Lo que subas se <strong>cifra en tu navegador</strong> antes de salir: ni Telegram, ni Firebase, ni el dueño del sitio pueden verlo. Si olvidas tu secreto <em>y</em> pierdes la clave de recuperación, nadie podrá recuperarlo.</p>
             <form id="form-album" autocomplete="off">
-                <div class="field"><label for="album-nombre">Nombre del álbum</label><input type="text" id="album-nombre" maxlength="40" required placeholder="Ej: Mis recuerdos" autocomplete="off"></div>
-                <fieldset class="metodos"><legend>Método de desbloqueo</legend>
-                    <label class="metodo"><input type="radio" name="metodo" value="frase" checked><span><strong>Frase secreta</strong> · recomendado, cifrado fuerte</span></label>
-                    <label class="metodo"><input type="radio" name="metodo" value="pin"><span><strong>PIN numérico</strong> · más cómodo, pero más fácil de adivinar</span></label>
+                <div class="field"><label for="album-nombre" data-i18n>Nombre del álbum</label><input type="text" id="album-nombre" maxlength="40" required placeholder="Ej: Mis recuerdos" data-i18n-attr="placeholder"></div>
+                <fieldset class="metodos"><legend data-i18n>Método de desbloqueo</legend>
+                    <label class="metodo"><input type="radio" name="metodo" value="frase" checked><span data-i18n-html><strong>Frase secreta</strong> · recomendado, cifrado fuerte</span></label>
+                    <label class="metodo"><input type="radio" name="metodo" value="pin"><span data-i18n-html><strong>PIN numérico</strong> · más cómodo, pero más fácil de adivinar</span></label>
                 </fieldset>
                 <div class="field"><label for="album-secreto" id="album-secreto-etq">Frase secreta (mínimo 10 caracteres)</label><input type="password" id="album-secreto" required autocomplete="new-password"></div>
-                <div class="field"><label for="album-secreto2">Repítela</label><input type="password" id="album-secreto2" required autocomplete="new-password"></div>
-                <label class="check"><input type="checkbox" id="album-entiendo" required><span>Entiendo que no hay forma de recuperar mis archivos sin mi secreto o la clave de recuperación.</span></label>
+                <div class="field"><label for="album-secreto2" data-i18n>Repítela</label><input type="password" id="album-secreto2" required autocomplete="new-password"></div>
+                <label class="check"><input type="checkbox" id="album-entiendo" required><span data-i18n>Entiendo que no hay forma de recuperar mis archivos sin mi secreto o la clave de recuperación.</span></label>
                 <p id="album-error" class="form-error" role="alert" hidden></p>
                 <button type="submit" class="btn-submit" id="album-crear">Crear álbum</button>
             </form>
@@ -216,12 +217,12 @@
     <!-- ÁLBUM PRIVADO: guardar códigos (se muestran UNA vez) -->
     <div id="guardar-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="guardar-titulo">
         <div class="modal-box">
-            <h3 id="guardar-titulo">Guarda estos códigos</h3>
-            <p class="priv-nota">Se muestran <strong>una sola vez</strong>. Anótalos en un lugar seguro: sin tu secreto y sin la clave de recuperación, nadie podrá abrir tu álbum.</p>
-            <div class="codigo-caja"><span class="codigo-etq">Código del álbum</span><code id="guardar-id"></code><button type="button" class="cola-btn" data-copiar="guardar-id" title="Copiar" aria-label="Copiar el código del álbum"><i class="far fa-copy"></i></button></div>
-            <div class="codigo-caja"><span class="codigo-etq">Clave de recuperación</span><code id="guardar-recup"></code><button type="button" class="cola-btn" data-copiar="guardar-recup" title="Copiar" aria-label="Copiar la clave de recuperación"><i class="far fa-copy"></i></button></div>
-            <label class="check"><input type="checkbox" id="guardar-ok"><span>Ya los guardé en un lugar seguro</span></label>
-            <div class="modal-actions"><button type="button" id="guardar-continuar" class="btn-ok" disabled>Continuar</button></div>
+            <h3 id="guardar-titulo" data-i18n>Guarda estos códigos</h3>
+            <p class="priv-nota" data-i18n-html>Se muestran <strong>una sola vez</strong>. Anótalos en un lugar seguro: sin tu secreto y sin la clave de recuperación, nadie podrá abrir tu álbum.</p>
+            <div class="codigo-caja"><span class="codigo-etq" data-i18n>Código del álbum</span><code id="guardar-id"></code><button type="button" class="cola-btn" data-copiar="guardar-id" title="Copiar" aria-label="Copiar el código del álbum" data-i18n-attr="title,aria-label"><i class="far fa-copy"></i></button></div>
+            <div class="codigo-caja"><span class="codigo-etq" data-i18n>Clave de recuperación</span><code id="guardar-recup"></code><button type="button" class="cola-btn" data-copiar="guardar-recup" title="Copiar" aria-label="Copiar la clave de recuperación" data-i18n-attr="title,aria-label"><i class="far fa-copy"></i></button></div>
+            <label class="check"><input type="checkbox" id="guardar-ok"><span data-i18n>Ya los guardé en un lugar seguro</span></label>
+            <div class="modal-actions"><button type="button" id="guardar-continuar" class="btn-ok" disabled data-i18n>Continuar</button></div>
         </div>
     </div>
 
@@ -233,7 +234,7 @@
                 <input type="password" id="desbloqueo-input" class="pin-input" placeholder="Frase secreta" autocomplete="off">
                 <p id="desbloqueo-error" class="form-error" role="alert" hidden></p>
                 <div class="modal-actions">
-                    <button type="button" id="desbloqueo-cancelar" class="btn-cancel">Cancelar</button>
+                    <button type="button" id="desbloqueo-cancelar" class="btn-cancel" data-i18n>Cancelar</button>
                     <button type="submit" id="desbloqueo-ok" class="btn-ok">Desbloquear</button>
                 </div>
                 <button type="button" id="desbloqueo-recup" class="link-btn">Usé una clave de recuperación</button>
@@ -244,48 +245,48 @@
     <!-- ÁLBUM PRIVADO: abrir con un código -->
     <div id="codigo-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="codigo-titulo">
         <div class="modal-box small">
-            <h3 id="codigo-titulo">Abrir con un código</h3>
+            <h3 id="codigo-titulo" data-i18n>Abrir con un código</h3>
             <form id="form-codigo" autocomplete="off">
                 <input type="text" id="codigo-input" class="pin-input codigo-input" placeholder="XXXX-XXXX-XXXX-…" autocomplete="off" autocapitalize="characters" spellcheck="false">
                 <p id="codigo-error" class="form-error" role="alert" hidden></p>
                 <div class="modal-actions">
-                    <button type="button" id="codigo-cancelar" class="btn-cancel">Cancelar</button>
-                    <button type="submit" class="btn-ok">Abrir</button>
+                    <button type="button" id="codigo-cancelar" class="btn-cancel" data-i18n>Cancelar</button>
+                    <button type="submit" class="btn-ok" data-i18n>Abrir</button>
                 </div>
             </form>
         </div>
     </div>
 
     <!-- ÁLBUM PRIVADO: visor (usa la misma estética del lightbox) -->
-    <div id="visor-priv" class="lightbox" role="dialog" aria-modal="true" aria-label="Vista del álbum privado">
-        <button type="button" class="lb-close" id="visor-cerrar" aria-label="Cerrar">&times;</button>
-        <button type="button" class="lb-nav lb-prev" id="visor-prev" aria-label="Anterior"><i class="fas fa-chevron-left"></i></button>
+    <div id="visor-priv" class="lightbox" role="dialog" aria-modal="true" aria-label="Vista del álbum privado" data-i18n-attr="aria-label">
+        <button type="button" class="lb-close" id="visor-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+        <button type="button" class="lb-nav lb-prev" id="visor-prev" aria-label="Anterior" data-i18n-attr="aria-label"><i class="fas fa-chevron-left"></i></button>
         <div id="visor-medio" class="visor-medio"></div>
-        <button type="button" class="lb-nav lb-next" id="visor-next" aria-label="Siguiente"><i class="fas fa-chevron-right"></i></button>
+        <button type="button" class="lb-nav lb-next" id="visor-next" aria-label="Siguiente" data-i18n-attr="aria-label"><i class="fas fa-chevron-right"></i></button>
         <div class="lb-info"><div id="visor-titulo"></div><div id="visor-contador"></div></div>
     </div>
 
     <!-- EDITOR DE IMÁGENES -->
     <div id="editor-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="editor-titulo">
         <div class="modal-box editor">
-            <h3 id="editor-titulo">Editar imagen</h3>
-            <div class="editor-lienzo"><canvas id="editor-canvas" width="480" height="360" aria-label="Vista previa. Arrastra para mover el recorte"></canvas></div>
+            <h3 id="editor-titulo" data-i18n>Editar imagen</h3>
+            <div class="editor-lienzo"><canvas id="editor-canvas" width="480" height="360" aria-label="Vista previa. Arrastra para mover el recorte" data-i18n-attr="aria-label"></canvas></div>
             <div class="editor-barra">
-                <button type="button" id="ed-izq" class="cola-btn" title="Girar a la izquierda" aria-label="Girar a la izquierda"><i class="fas fa-rotate-left"></i></button>
-                <button type="button" id="ed-der" class="cola-btn" title="Girar a la derecha" aria-label="Girar a la derecha"><i class="fas fa-rotate-right"></i></button>
-                <button type="button" id="ed-voltear" class="cola-btn" title="Voltear" aria-label="Voltear"><i class="fas fa-left-right"></i></button>
+                <button type="button" id="ed-izq" class="cola-btn" title="Girar a la izquierda" aria-label="Girar a la izquierda" data-i18n-attr="title,aria-label"><i class="fas fa-rotate-left"></i></button>
+                <button type="button" id="ed-der" class="cola-btn" title="Girar a la derecha" aria-label="Girar a la derecha" data-i18n-attr="title,aria-label"><i class="fas fa-rotate-right"></i></button>
+                <button type="button" id="ed-voltear" class="cola-btn" title="Voltear" aria-label="Voltear" data-i18n-attr="title,aria-label"><i class="fas fa-left-right"></i></button>
             </div>
-            <div class="editor-aspectos" role="group" aria-label="Proporción del recorte">
-                <button type="button" class="chip-ed active" data-aspecto="0">Original</button>
+            <div class="editor-aspectos" role="group" aria-label="Proporción del recorte" data-i18n-attr="aria-label">
+                <button type="button" class="chip-ed active" data-aspecto="0" data-i18n>Original</button>
                 <button type="button" class="chip-ed" data-aspecto="1">1:1</button>
                 <button type="button" class="chip-ed" data-aspecto="1.3333">4:3</button>
                 <button type="button" class="chip-ed" data-aspecto="0.75">3:4</button>
                 <button type="button" class="chip-ed" data-aspecto="1.7778">16:9</button>
             </div>
-            <label class="editor-zoom"><span>Zoom</span><input type="range" id="ed-zoom" min="1" max="3" step="0.01" value="1"></label>
+            <label class="editor-zoom"><span data-i18n>Zoom</span><input type="range" id="ed-zoom" min="1" max="3" step="0.01" value="1"></label>
             <div class="modal-actions">
-                <button type="button" id="ed-cancelar" class="btn-cancel">Cancelar</button>
-                <button type="button" id="ed-aplicar" class="btn-ok">Aplicar</button>
+                <button type="button" id="ed-cancelar" class="btn-cancel" data-i18n>Cancelar</button>
+                <button type="button" id="ed-aplicar" class="btn-ok" data-i18n>Aplicar</button>
             </div>
         </div>
     </div>
@@ -293,41 +294,41 @@
     <!-- TUTORIAL (primera visita) -->
     <div id="tutorial-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-titulo">
         <div class="modal-box">
-            <h3 id="tutorial-titulo">Bienvenido al rollo</h3>
+            <h3 id="tutorial-titulo" data-i18n>Bienvenido al rollo</h3>
             <ol class="pasos">
-                <li><i class="fas fa-plus"></i><div><strong>Sube</strong> fotos, videos o links con el botón <em>Subir</em>. También puedes arrastrar archivos a la página o pegarlos con <kbd>Ctrl</kbd>+<kbd>V</kbd>.</div></li>
-                <li><i class="fas fa-magnifying-glass"></i><div><strong>Explora</strong> con el buscador y los filtros. Toca una foto para verla en grande.</div></li>
-                <li><i class="fas fa-heart"></i><div><strong>Dale me gusta</strong> a lo que más te guste. Lo nuevo desde tu última visita lleva una etiqueta <em>Nuevo</em>.</div></li>
-                <li><i class="fas fa-share-nodes"></i><div><strong>Comparte</strong> el enlace de cualquier publicación: quien lo abra irá directo a ella.</div></li>
+                <li><i class="fas fa-plus"></i><div data-i18n-html><strong>Sube</strong> fotos, videos o links con el botón <em>Subir</em>. También puedes arrastrar archivos a la página o pegarlos con <kbd>Ctrl</kbd>+<kbd>V</kbd>.</div></li>
+                <li><i class="fas fa-magnifying-glass"></i><div data-i18n-html><strong>Explora</strong> con el buscador y los filtros. Toca una foto para verla en grande.</div></li>
+                <li><i class="fas fa-heart"></i><div data-i18n-html><strong>Dale me gusta</strong> a lo que más te guste. Lo nuevo desde tu última visita lleva una etiqueta <em>Nuevo</em>.</div></li>
+                <li><i class="fas fa-share-nodes"></i><div data-i18n-html><strong>Comparte</strong> el enlace de cualquier publicación: quien lo abra irá directo a ella.</div></li>
             </ol>
-            <div class="modal-actions"><button id="tutorial-ok" class="btn-ok">¡Entendido!</button></div>
+            <div class="modal-actions"><button id="tutorial-ok" class="btn-ok" data-i18n>¡Entendido!</button></div>
         </div>
     </div>
 
     <!-- ATAJOS DE TECLADO -->
     <div id="atajos-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="atajos-titulo">
         <div class="modal-box small">
-            <h3 id="atajos-titulo">Atajos de teclado</h3>
+            <h3 id="atajos-titulo" data-i18n>Atajos de teclado</h3>
             <dl class="atajos">
-                <dt><kbd>/</kbd></dt><dd>Ir al buscador</dd>
-                <dt><kbd>?</kbd></dt><dd>Mostrar esta ayuda</dd>
-                <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Foto anterior o siguiente</dd>
-                <dt><kbd>F</kbd></dt><dd>Me gusta (foto abierta)</dd>
-                <dt><kbd>C</kbd></dt><dd>Compartir o copiar el enlace</dd>
-                <dt><kbd>D</kbd></dt><dd>Descargar la foto</dd>
-                <dt><kbd>Esc</kbd></dt><dd>Cerrar lo que esté abierto</dd>
-                <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Pegar una imagen para subirla</dd>
+                <dt><kbd>/</kbd></dt><dd data-i18n>Ir al buscador</dd>
+                <dt><kbd>?</kbd></dt><dd data-i18n>Mostrar esta ayuda</dd>
+                <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n>Foto anterior o siguiente</dd>
+                <dt><kbd>F</kbd></dt><dd data-i18n>Me gusta (foto abierta)</dd>
+                <dt><kbd>C</kbd></dt><dd data-i18n>Compartir o copiar el enlace</dd>
+                <dt><kbd>D</kbd></dt><dd data-i18n>Descargar la foto</dd>
+                <dt><kbd>Esc</kbd></dt><dd data-i18n>Cerrar lo que esté abierto</dd>
+                <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd data-i18n>Pegar una imagen para subirla</dd>
             </dl>
-            <div class="modal-actions"><button id="atajos-ok" class="btn-ok">Cerrar</button></div>
+            <div class="modal-actions"><button id="atajos-ok" class="btn-ok" data-i18n>Cerrar</button></div>
         </div>
     </div>
 
     <!-- LIGHTBOX -->
-    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Vista ampliada">
-        <button class="lb-close" id="lightbox-close" aria-label="Cerrar">&times;</button>
-        <button class="lb-nav lb-prev" id="lightbox-prev" aria-label="Anterior"><i class="fas fa-chevron-left"></i></button>
+    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Vista ampliada" data-i18n-attr="aria-label">
+        <button class="lb-close" id="lightbox-close" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+        <button class="lb-nav lb-prev" id="lightbox-prev" aria-label="Anterior" data-i18n-attr="aria-label"><i class="fas fa-chevron-left"></i></button>
         <img class="lb-img" id="lightbox-img" src="" alt="">
-        <button class="lb-nav lb-next" id="lightbox-next" aria-label="Siguiente"><i class="fas fa-chevron-right"></i></button>
+        <button class="lb-nav lb-next" id="lightbox-next" aria-label="Siguiente" data-i18n-attr="aria-label"><i class="fas fa-chevron-right"></i></button>
         <div class="lb-info">
             <div id="lightbox-titulo"></div>
             <div id="lightbox-counter"></div>
@@ -337,8 +338,8 @@
     <div id="toast-container" class="toasts" role="status" aria-live="polite"></div>
 
     <footer>
-        <p>&copy; 2026 Pollita Feliz · revelado con cariño</p>
-        <p class="pie-links"><button id="btn-tutorial">¿Cómo funciona?</button><button id="btn-atajos">Atajos de teclado</button></p>
+        <p data-i18n>&copy; 2026 Pollita Feliz · revelado con cariño</p>
+        <p class="pie-links"><button id="btn-tutorial" data-i18n>¿Cómo funciona?</button><button id="btn-atajos" data-i18n>Atajos de teclado</button></p>
     </footer>
 
     <script type="module" src="js/script.js"></script>
