@@ -74,15 +74,55 @@ export default {
 };
 
 // ---------- SUBIR: POST /upload  (campo "file" + cabecera Authorization: Bearer <token de Firebase>) ----------
+// ---------- Límite de ritmo (anti-spam) ----------
+// Las reglas de Firestore frenan las publicaciones, pero NO este Worker: alguien con una sesión anónima (se consigue gratis) podría llamar a
+// /upload en bucle y llenar tu chat de Telegram sin tocar Firestore. Aquí se frena de verdad.
+//
+// Por qué una VENTANA de un minuto y no "3 segundos entre peticiones": subir una foto son DOS peticiones seguidas (el archivo y su miniatura),
+// y un álbum privado igual. Bloquear 3 s tras la primera rechazaría la segunda en cada subida normal.
+//
+// Dos capas:
+//  1) En memoria, por UID y por IP: exacto dentro de cada instancia del Worker, aproximado entre instancias (cada una cuenta lo suyo).
+//  2) Opcional: si enlazas un KV llamado RATE_LIMIT, el conteo por minuto se comparte entre instancias. (KV es "eventualmente consistente",
+//     así que aproxima; y su vida mínima es 60 s, por eso se cuenta por minuto y no por segundos.)
+const VENTANA_MS = 60_000, LIMITE_UID = 60, LIMITE_IP = 300;   // el uso normal ronda las 35 peticiones/minuto; la IP admite varios usuarios (p. ej. un colegio)
+const marcas = new Map();   // clave -> instantes de las últimas peticiones
+function excede(clave, limite, ahora = Date.now()) {
+    const recientes = (marcas.get(clave) || []).filter((t) => ahora - t < VENTANA_MS);
+    const pasa = recientes.length >= limite;
+    if (!pasa) recientes.push(ahora);
+    marcas.set(clave, recientes);
+    if (marcas.size > 5000) for (const [k, v] of marcas) if (!v.some((t) => ahora - t < VENTANA_MS)) marcas.delete(k);   // limpieza: la memoria no crece sin fin
+    return pasa;
+}
+async function excedeKV(env, clave, limite) {
+    if (!env.RATE_LIMIT) return false;   // sin KV enlazado, solo funciona la capa en memoria
+    const k = `rl:${clave}:${Math.floor(Date.now() / VENTANA_MS)}`;
+    const n = Number((await env.RATE_LIMIT.get(k)) || 0);
+    if (n >= limite) return true;
+    await env.RATE_LIMIT.put(k, String(n + 1), { expirationTtl: 120 });
+    return false;
+}
+const demasiadas = (cors) => json({ error: 'Demasiadas solicitudes. Espera unos segundos.' }, 429, { ...cors, 'Retry-After': '10' });
+
 async function subir(req, env, cors, origenOk) {
     if (!origenOk) return json({ error: 'Origen no permitido' }, 403, cors);
-    try { await verificarSesion((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), env.FIREBASE_PROJECT_ID); }
+    // Primero la IP (antes de gastar cálculo en verificar la sesión): corta también a quien ni siquiera trae una sesión válida.
+    const ip = req.headers.get('CF-Connecting-IP') || 'sin-ip';
+    if (excede(`ip:${ip}`, LIMITE_IP) || await excedeKV(env, `ip:${ip}`, LIMITE_IP)) return demasiadas(cors);
+    let sesion;
+    try { sesion = await verificarSesion((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), env.FIREBASE_PROJECT_ID); }
     catch { return json({ error: 'Sesión no válida' }, 401, cors); }
+    const uid = sesion.sub;
+    if (excede(`uid:${uid}`, LIMITE_UID) || await excedeKV(env, `uid:${uid}`, LIMITE_UID)) return demasiadas(cors);
 
     let form; try { form = await req.formData(); } catch { return json({ error: 'Formulario inválido' }, 400, cors); }
     const file = form.get('file');
     if (!(file instanceof File)) return json({ error: 'Falta el archivo' }, 400, cors);
-    const ext = EXT[file.type];
+    // Álbumes privados: el navegador manda el archivo YA CIFRADO (bytes sin sentido) con el tipo "application/octet-stream".
+    // Ese tipo solo se acepta si el formulario declara cifrado=1: así nadie sube un binario cualquiera haciéndolo pasar por una foto.
+    const cifrado = form.get('cifrado') === '1';
+    const ext = cifrado ? (file.type === 'application/octet-stream' ? 'bin' : undefined) : EXT[file.type];
     if (!ext) return json({ error: 'Tipo de archivo no permitido' }, 415, cors);
     if (file.size > MAX_BYTES) return json({ error: 'El archivo pesa más de 20MB' }, 413, cors);
 

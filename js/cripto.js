@@ -21,7 +21,11 @@ export function aB64(bytes) {
     let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); // por trozos: un archivo grande no cabe en un solo String.fromCharCode
     return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-export const deB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+export const deB64 = (s) => {
+    let limpio = s.replace(/-/g, '+').replace(/_/g, '/');
+    limpio += '='.repeat((4 - (limpio.length % 4)) % 4);   // relleno explícito: así no dependemos de que el navegador "perdone" su falta
+    return Uint8Array.from(atob(limpio), (c) => c.charCodeAt(0));
+};
 
 // Base32 de Crockford: sin I, L, O, U para no confundir letras con números al copiar un código a mano.
 const ALF = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -34,14 +38,16 @@ export function aBase32(bytes) {
 export const nuevoCodigo = () => aBase32(aleatorio(16));                  // 128 bits -> 26 caracteres
 export const agrupar = (c, n = 4) => (c.match(new RegExp(`.{1,${n}}`, 'g')) || []).join('-');   // ABCD-EFGH-...
 // Acepta el código como lo escriba la gente: minúsculas, con guiones o espacios, O por 0, I o L por 1.
-export const normalizarCodigo = (s) => String(s).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+// (La U no existe en este alfabeto y se parece a la V: se acepta como V por si la escriben mal. Es una tolerancia nuestra, no parte del estándar Crockford.)
+export const normalizarCodigo = (s) => String(s).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/U/g, 'V');
 export const CODIGO_VALIDO = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 // Reglas mínimas para el secreto. (Los textos se devuelven en español: la interfaz los traduce.)
 export function validarSecreto(s, metodo) {
     if (metodo === 'pin') {
-        if (!/^\d{6,12}$/.test(s)) return 'El PIN debe tener entre 6 y 12 dígitos';
-        if (/^(\d)\1+$/.test(s) || '01234567890123456789'.includes(s) || '98765432109876543210'.includes(s)) return 'Elige un PIN menos obvio (nada de 123456 ni 000000)';
+        // Mínimo 8 dígitos: con 6 (un millón de combinaciones) alguien que consiga el código del álbum podría probarlos todos sin conexión.
+        if (!/^\d{8,12}$/.test(s)) return 'El PIN debe tener entre 8 y 12 dígitos';
+        if (/^(\d)\1+$/.test(s) || '01234567890123456789'.includes(s) || '98765432109876543210'.includes(s)) return 'Elige un PIN menos obvio (nada de 12345678 ni 00000000)';
         return null;
     }
     if (s.length < 10) return 'La frase debe tener al menos 10 caracteres';
@@ -102,10 +108,19 @@ export async function crearAlbumCripto(nombre, secreto, metodo) {
 // Abre un álbum con la frase/PIN, o con la clave de recuperación. Si el secreto no es el correcto, AES-GCM lo detecta
 // (la "etiqueta de autenticación" no cuadra) y se lanza SECRETO_INCORRECTO: no hace falta guardar ninguna contraseña para comparar.
 export async function abrirAlbumCripto(id, d, secreto, esRecuperacion = false) {
-    const parte = esRecuperacion ? d.rec : d.env;
-    const sal = deB64(esRecuperacion ? d.rec.salt : d.kdf.salt), iter = esRecuperacion ? d.rec.iter : d.kdf.iter;
+    // Tres resultados distintos, para no culpar al usuario de un problema del álbum:
+    //   SECRETO_INCORRECTO  -> la frase/PIN/clave no es la correcta
+    //   DOC_INVALIDO        -> el documento está dañado o es de otra versión (campos que faltan, base64 roto...)
+    //   PARAMETROS_INVALIDOS-> pide un cálculo absurdo (documento manipulado)
+    let parte, sal, iter;
+    try { parte = esRecuperacion ? d.rec : d.env; sal = deB64(esRecuperacion ? d.rec.salt : d.kdf.salt); iter = esRecuperacion ? d.rec.iter : d.kdf.iter; }
+    catch { throw new Error('DOC_INVALIDO'); }
     if (!(iter >= 100000 && iter <= 5000000)) throw new Error('PARAMETROS_INVALIDOS');   // un documento manipulado no puede pedirnos un cálculo infinito
     const secretoNorm = esRecuperacion ? normalizarCodigo(secreto) : secreto;
-    try { return await desenvolver(parte, await derivar(secretoNorm, sal, iter), `${id}:${esRecuperacion ? 'rec' : 'env'}`); }
-    catch { throw new Error('SECRETO_INCORRECTO'); }
+    let kek; try { kek = await derivar(secretoNorm, sal, iter); } catch { throw new Error('DOC_INVALIDO'); }
+    try { return await desenvolver(parte, kek, `${id}:${esRecuperacion ? 'rec' : 'env'}`); }
+    catch (e) {
+        // AES-GCM falla con "OperationError" cuando su etiqueta de autenticación no cuadra: eso es un secreto incorrecto.
+        throw new Error(e?.name === 'OperationError' ? 'SECRETO_INCORRECTO' : 'DOC_INVALIDO');
+    }
 }

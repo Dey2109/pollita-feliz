@@ -1,6 +1,6 @@
 # 🎞️ Pollita Feliz
 
-Galería compartida de fotos y videos con estética de cuarto oscuro, más **álbumes privados cifrados** y **español / inglés**.
+Galería compartida de fotos y videos con estética de cuarto oscuro, más **álbumes privados cifrados**, **comentarios**, **novedades del sitio** y **español / inglés**.
 Sitio estático (HTML + CSS + JS, sin compilar).
 
 ## Estructura
@@ -40,6 +40,13 @@ PollitaF/
 Una llave maestra aleatoria cifra cada archivo en el navegador; esa llave se guarda "envuelta" con tu frase o PIN y con una clave de
 recuperación. Sin el secreto y sin la clave de recuperación, **nadie** puede recuperar el contenido. Se bloquean solos por inactividad.
 Para apagar la función: `ALBUMES_PRIVADOS = false` en `js/script.js`.
+
+## Novedades y comentarios
+- **Novedades** (pestaña "Novedades"): versiones, próximas actualizaciones, eventos y avisos. Todos leen; **solo el admin** publica, edita, fija o borra
+  (lo exige `firestore.rules` en el servidor: aunque alguien manipule la página, no puede escribir). Un puntito avisa de lo que no has leído.
+- **Comentarios**: botón de burbuja en cada publicación de la galería (no en los álbumes privados). Hasta 280 caracteres, nombre opcional,
+  mismo ritmo anti-spam que las subidas. Pueden borrar un comentario: su autor, el dueño de la publicación y el admin.
+- Al añadir estas funciones hay que pegar dos bloques en las reglas de Firestore: están en `backend/reglas-nuevas-novedades-y-comentarios.txt`.
 
 ## Idiomas
 Los textos están escritos en español en el código y `tx('texto')` devuelve su traducción. El diccionario está en `js/i18n.js`.

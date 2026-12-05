@@ -6,6 +6,7 @@
 // =====================================================================
 import { db, auth, WORKER_URL } from './config.js';
 import { crearAlbumCripto, abrirAlbumCripto, cifrarBytes, descifrarBytes, cifrarJSON, descifrarJSON, aB64, deB64, agrupar, normalizarCodigo, validarSecreto, CODIGO_VALIDO } from './cripto.js';
+import { tx, idiomaActual, setIdioma, idiomaInicial, localeActual, traducirDocumento } from './i18n.js';
 import { collection, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, arrayUnion, arrayRemove, writeBatch, deleteField, getDoc }
     from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged }
@@ -18,13 +19,15 @@ const $ = (id) => document.getElementById(id);
 const cod = (e) => (e?.code ? ` (${e.code})` : '');
 // localStorage puede lanzar error (modo privado, almacenamiento lleno): este envoltorio evita que eso rompa la página.
 const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento: seguimos */ } } };
+const novState = { lista: [], editando: null }; // novedades (se declara arriba porque actualizarUIAdmin puede ejecutarse pronto)
+let comentActual = null;                          // { id, titulo, duenoPost, items, unsub } de la publicación cuyos comentarios están abiertos
 // "Nuevo": lo que otras personas publicaron desde tu última visita. La fecha se guarda en ESTE navegador.
 // 0 = primera visita: no se marca nada como nuevo (si no, absolutamente todo lo sería).
 const VISITA_PREVIA = Number(ls.get('pf_ultima_visita')) || 0;
 const guardarVisita = () => ls.set('pf_ultima_visita', String(Date.now()));
 addEventListener('pagehide', guardarVisita);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarVisita(); }); // en celular "pagehide" no siempre se dispara
-const fmtFecha = (ms) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
+const fmtFecha = (ms) => new Intl.DateTimeFormat(localeActual(), { day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
 const esNuevo = (i) => VISITA_PREVIA > 0 && i.uid !== estado.user?.uid && (i.fecha?.toMillis?.() || 0) > VISITA_PREVIA;
 const ITEMS_POR_PAGINA = 15;
 
@@ -72,7 +75,7 @@ function mostrarToast(msg, tipo = 'info', ms = 3000) {
     const iconos = { success: '✓', error: '✕', warning: '!', info: 'i' };
     const toast = el('div', { class: `toast ${tipo}` },
         el('span', { class: 'toast-icon', text: iconos[tipo] || 'i' }),
-        el('span', { class: 'toast-message', text: msg }),
+        el('span', { class: 'toast-message', text: tx(msg) }),
         el('button', { class: 'toast-close', text: '×' }));
     const cerrar = () => {
         toast.classList.add('hiding');
@@ -87,8 +90,8 @@ function mostrarToast(msg, tipo = 'info', ms = 3000) {
 function pedirTexto(titulo, tipoInput = 'password', placeholder = '', inicial = '') {
     return new Promise((resolve) => {
         const m = $('pin-modal'), inp = $('pin-modal-input');
-        $('pin-modal-title').textContent = titulo;
-        inp.type = tipoInput; inp.placeholder = placeholder; inp.value = inicial;
+        $('pin-modal-title').textContent = tx(titulo);
+        inp.type = tipoInput; inp.placeholder = tx(placeholder); inp.value = inicial;
         // Le dice al navegador qué es este campo: así puede ofrecer tu correo y tu clave guardados, y no guarda un título como si fuera una contraseña.
         inp.autocomplete = tipoInput === 'password' ? 'current-password' : tipoInput === 'email' ? 'username' : 'off'; // "inicial" sirve para editar un texto que ya existe
         m.classList.add('active');
@@ -104,9 +107,9 @@ $('pin-form').addEventListener('submit', (e) => e.preventDefault());
 function confirmar(titulo, mensaje, textoOk = 'Eliminar') {
     return new Promise((resolve) => {
         const m = $('confirm-modal');
-        $('confirm-modal-title').textContent = titulo;
-        $('confirm-modal-message').textContent = mensaje;
-        $('confirm-modal-ok').textContent = textoOk; // antes siempre decía "Eliminar", aunque la acción fuera otra
+        $('confirm-modal-title').textContent = tx(titulo);
+        $('confirm-modal-message').textContent = tx(mensaje);
+        $('confirm-modal-ok').textContent = tx(textoOk); // antes siempre decía "Eliminar", aunque la acción fuera otra
         m.classList.add('active');
         const fin = (v) => { m.classList.remove('active'); resolve(v); };
         setTimeout(() => $('confirm-modal-cancel').focus(), 100); // el foco empieza en la opción segura
@@ -119,7 +122,7 @@ function confirmar(titulo, mensaje, textoOk = 'Eliminar') {
 // Todo visitante entra como "anónimo": Firebase le da un uid único.
 // Ese uid se guarda en cada publicación y las reglas dejan borrar solo al dueño.
 onAuthStateChanged(auth, (user) => {
-    if (!user) { signInAnonymously(auth).catch((err) => { console.error(err); mostrarToast('No se pudo iniciar sesión: ' + err.code, 'error', 6000); }); return; }
+    if (!user) { signInAnonymously(auth).catch((err) => { console.error(err); mostrarToast(tx('No se pudo iniciar sesión: ') + err.code, 'error', 6000); }); return; }
     estado.user = user;
     // Para comparar con el UID de las reglas: si eres admin, este UID debe ser EXACTAMENTE el que pusiste en firestore.rules.
     console.info('Sesión:', user.uid, user.isAnonymous ? '(anónima)' : '(con correo)');
@@ -135,10 +138,11 @@ function actualizarUIAdmin() {
     const b = $('btn-admin'); if (!b) return;
     b.replaceChildren(icono(esAdmin() ? 'fas fa-crown' : 'fas fa-lock'));
     b.classList.toggle('admin-activo', esAdmin());
-    b.title = esAdmin() ? 'Salir del modo admin' : 'Admin';
+    b.title = tx(esAdmin() ? 'Salir del modo admin' : 'Admin');
     b.setAttribute('aria-label', b.title); // los lectores de pantalla no leen el ícono, leen esto
     // La papelera solo existe para el admin; si sales del modo admin con ella abierta, volvemos a "Todo".
     const chip = $('filtro-papelera'); if (chip) chip.hidden = !esAdmin();
+    $('form-nov').hidden = !esAdmin(); pintarNovedades(); refrescarComentarios(); // el formulario de novedades, sus botones y los de borrar comentarios dependen de quién eres
     if (!esAdmin() && estado.filtro === 'papelera') { estado.filtro = 'todo'; marcarFiltro(); }
 }
 
@@ -203,7 +207,7 @@ function mostrarPagina() {
     const total = Math.max(1, Math.ceil(estado.visibles.length / ITEMS_POR_PAGINA));
     estado.pagina = Math.min(estado.pagina, total); // por si se borró el último de la última página
     $('empty-state').style.display = estado.visibles.length ? 'none' : 'block';
-    $('empty-state').textContent = base.length ? '🔍 Sin resultados.' : estado.filtro === 'papelera' ? '🗑️ La papelera está vacía.' : '🐣 Aún no hay nada. Sé el primero.';
+    $('empty-state').textContent = tx(base.length ? '🔍 Sin resultados.' : estado.filtro === 'papelera' ? '🗑️ La papelera está vacía.' : '🐣 Aún no hay nada. Sé el primero.');
     const ini = (estado.pagina - 1) * ITEMS_POR_PAGINA;
     grid.replaceChildren(...estado.visibles.slice(ini, ini + ITEMS_POR_PAGINA).map(crearTarjeta));
     $('pagina-info').textContent = `${estado.pagina} / ${total}`;
@@ -221,7 +225,7 @@ const observador = new IntersectionObserver((entradas) => {
 
 // "Fachada": miniatura + botón play (+ nombre del sitio). El reproductor real (pesado) se crea solo al tocarla.
 function fachada(miniatura, crearReproductor, etiqueta) {
-    const b = el('button', { class: 'facade', 'aria-label': 'Reproducir' }, icono('fas fa-play'),
+    const b = el('button', { class: 'facade', 'aria-label': tx('Reproducir') }, icono('fas fa-play'),
         etiqueta ? el('span', { class: 'facade-label', text: etiqueta }) : null);
     // "miniatura" puede ser una URL o una promesa (las de Telegram hay que pedirlas con getFile).
     if (miniatura) Promise.resolve(miniatura).then((u) => { if (u) b.style.backgroundImage = `url("${u}")`; }).catch(() => {});
@@ -260,7 +264,7 @@ const crearIframe = (src, desconocido = false) => {
 };
 
 function crearMedia(item, tipo) {
-    const error = () => el('div', { class: 'media-error' }, icono('fas fa-ban'), el('span', { text: 'No disponible' }));
+    const error = () => el('div', { class: 'media-error' }, icono('fas fa-ban'), el('span', { text: tx('No disponible') }));
     const esTg = item.url?.startsWith(FID_BASE);
     const url = esTg ? '' : urlMedia(item.url); // los de Telegram se resuelven más abajo, con una ruta fresca
     if (!esTg && !url) return error();
@@ -322,7 +326,7 @@ async function reaccionar(item, tipo) {
         if (likeViejo) await updateDoc(ref, { likedBy: arrayRemove(uid) });
         if (mia === tipo) { if (!likeViejo) await updateDoc(ref, { [`reac.${uid}`]: deleteField() }); } // tocar la misma reacción otra vez la quita
         else await updateDoc(ref, { [`reac.${uid}`]: tipo });
-    } catch (e) { console.error(e); mostrarToast('No se pudo registrar tu reacción' + cod(e), 'error'); }
+    } catch (e) { console.error(e); mostrarToast(tx('No se pudo registrar tu reacción') + cod(e), 'error'); }
 }
 const alternarLike = (item) => reaccionar(item, 'corazon'); // atajo F del lightbox
 
@@ -335,7 +339,7 @@ function crearReacciones(item) {
     const cont = el('div', { class: 'reac' });
     // Botón principal: un toque = ❤️ (o quitar tu reacción). Muestra la tuya, o un corazón vacío.
     const btn = el('button', { type: 'button', class: 'like-btn' + (mia === 'corazon' ? ' liked' : mia ? ' reaccionado' : ''), 'aria-haspopup': 'true',
-        title: mia ? `Tu reacción: ${REACCIONES[mia].texto}` : 'Reaccionar', 'aria-label': `Reaccionar (${total} reacciones)` },
+        title: mia ? tx('Tu reacción: {nombre}', { nombre: tx(REACCIONES[mia].texto) }) : tx('Reaccionar'), 'aria-label': tx('Reaccionar ({total} reacciones)', { total }) },
         mia ? el('span', { class: 'reac-mia', text: REACCIONES[mia].emoji }) : icono('far fa-heart'),
         top ? el('span', { class: 'reac-resumen', text: top }) : null, el('span', { text: String(total) }));
     let timer = null, largo = false;
@@ -345,16 +349,16 @@ function crearReacciones(item) {
     ['touchend', 'touchmove', 'touchcancel'].forEach((t) => btn.addEventListener(t, () => clearTimeout(timer), { passive: true }));
     btn.addEventListener('contextmenu', (e) => e.preventDefault()); // la pulsación larga no debe abrir el menú del navegador
     // La paleta se muestra con CSS al pasar el mouse o al enfocar con teclado (:hover / :focus-within): sin JS extra y accesible.
-    const paleta = el('div', { class: 'reac-paleta', role: 'group', 'aria-label': 'Elige una reacción' },
-        el('div', { class: 'reac-caja' }, ...Object.entries(REACCIONES).map(([t, r]) =>
-            el('button', { type: 'button', class: 'reac-op', title: r.texto, 'aria-label': r.texto, 'aria-pressed': String(mia === t), text: r.emoji, onclick: () => reaccionar(item, t) }))));
+    const paleta = el('div', { class: 'reac-paleta', role: 'group', 'aria-label': tx('Elige una reacción') },
+        el('div', { class: 'reac-caja' }, ...Object.entries(REACCIONES).map(([tp, r]) =>
+            el('button', { type: 'button', class: 'reac-op', title: tx(r.texto), 'aria-label': tx(r.texto), 'aria-pressed': String(mia === tp), text: r.emoji, onclick: () => reaccionar(item, tp) }))));
     cont.append(btn, paleta);
     return cont;
 }
 
 // Botón de acción de tarjeta: "title" para el mouse y "aria-label" para lectores de pantalla.
 const btnAccion = (clase, etiqueta, ico, onclick) =>
-    el('button', { class: `card-btn ${clase}`, title: etiqueta, 'aria-label': etiqueta, onclick }, icono(ico));
+    el('button', { class: `card-btn ${clase}`, title: tx(etiqueta), 'aria-label': tx(etiqueta), onclick }, icono(ico));
 
 function crearTarjeta(item) {
     const tipo = detectarTipo(item.url, item.tipo);
@@ -362,15 +366,15 @@ function crearTarjeta(item) {
     const puedeGestionar = esAdmin() || item.uid === estado.user?.uid; // la UI solo muestra; las reglas son las que mandan
     const media = el('div', { class: 'card-media' },
         el('div', { class: 'card-badges' },
-            esNuevo(item) ? el('span', { class: 'card-badge nuevo', text: 'Nuevo' }) : null, // el() ignora los null
-            el('span', { class: 'card-badge', text: tipo === 'imagen' ? 'Imagen' : 'Video' })),
+            esNuevo(item) ? el('span', { class: 'card-badge nuevo', text: tx('Nuevo') }) : null, // el() ignora los null
+            el('span', { class: 'card-badge', text: tx(tipo === 'imagen' ? 'Imagen' : 'Video') })),
         crearMedia(item, tipo));
     if (tipo === 'imagen') {
         const abrir = () => abrirLightbox(estado.imagenes.findIndex((i) => i.id === item.id));
         media.addEventListener('click', abrir);
         // Accesible: se enfoca con Tab y se abre con Enter o Espacio, igual que con el mouse.
         media.setAttribute('role', 'button'); media.tabIndex = 0;
-        media.setAttribute('aria-label', `Ver «${item.titulo}» en grande`);
+        media.setAttribute('aria-label', tx('Ver «{titulo}» en grande', { titulo: item.titulo }));
         media.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } });
     }
 
@@ -382,10 +386,11 @@ function crearTarjeta(item) {
     } else {
         acciones.append(
             btnAccion('download', 'Descargar', 'fas fa-download', (e) => descargar(e, item, tipo)),
-            btnAccion('share', 'Compartir', 'fas fa-share-nodes', () => compartir(item)));
+            btnAccion('share', 'Compartir', 'fas fa-share-nodes', () => compartir(item)),
+            btnAccion('comment', 'Comentarios', 'far fa-comment', () => abrirComentarios(item)));
         // Para videos de otras webs: abrir el original (por si esa web bloquea el reproductor incrustado).
         if (!['imagen', 'video'].includes(tipo)) {
-            acciones.append(el('a', { class: 'card-btn', title: 'Abrir original', 'aria-label': 'Abrir original', href: urlMedia(item.url), target: '_blank', rel: 'noopener noreferrer' }, icono('fas fa-external-link-alt')));
+            acciones.append(el('a', { class: 'card-btn', title: tx('Abrir original'), 'aria-label': tx('Abrir original'), href: urlMedia(item.url), target: '_blank', rel: 'noopener noreferrer' }, icono('fas fa-external-link-alt')));
         }
         if (puedeGestionar) {
             acciones.append(
@@ -408,7 +413,7 @@ async function editarTitulo(item) {
     if (nuevo === null || nuevo === '' || nuevo === item.titulo) return;
     if (nuevo.length > 50) return mostrarToast('El título puede tener hasta 50 caracteres', 'warning');
     try { await updateDoc(doc(db, 'galeria', item.id), { titulo: nuevo }); mostrarToast('Título actualizado', 'success'); }
-    catch (e) { console.error(e); mostrarToast('No tienes permiso para editar esto' + cod(e), 'error'); }
+    catch (e) { console.error(e); mostrarToast(tx('No tienes permiso para editar esto') + cod(e), 'error'); }
 }
 
 // Papelera: "borrar" solo marca borrado:true (se puede deshacer). El borrado real es solo del admin y desde la papelera.
@@ -416,16 +421,16 @@ async function enviarAPapelera(item) {
     const msg = esAdmin() ? 'Irá a la papelera y podrás restaurarla.' : 'Se quitará de la galería.';
     if (!(await confirmar('Mover a la papelera', msg, 'Mover'))) return;
     try { await updateDoc(doc(db, 'galeria', item.id), { borrado: true }); mostrarToast('Movida a la papelera', 'success'); }
-    catch (e) { console.error(e); mostrarToast('No tienes permiso para hacer esto' + cod(e), 'error'); }
+    catch (e) { console.error(e); mostrarToast(tx('No tienes permiso para hacer esto') + cod(e), 'error'); }
 }
 async function restaurar(item) {
     try { await updateDoc(doc(db, 'galeria', item.id), { borrado: false }); mostrarToast('Publicación restaurada', 'success'); }
-    catch (e) { console.error(e); mostrarToast('Solo el admin puede restaurar' + cod(e), 'error'); }
+    catch (e) { console.error(e); mostrarToast(tx('Solo el admin puede restaurar') + cod(e), 'error'); }
 }
 async function eliminarDefinitivo(item) {
     if (!(await confirmar('Eliminar para siempre', 'Esta acción no se puede deshacer.'))) return;
     try { await deleteDoc(doc(db, 'galeria', item.id)); mostrarToast('Eliminada para siempre', 'success'); }
-    catch (e) { console.error(e); mostrarToast('Solo el admin puede eliminar para siempre' + cod(e), 'error'); }
+    catch (e) { console.error(e); mostrarToast(tx('Solo el admin puede eliminar para siempre') + cod(e), 'error'); }
 }
 
 // Enlace directo: https://tu-sitio/#p/<id>. El "#" no recarga la página ni viaja al servidor, solo lo lee este script.
@@ -434,11 +439,11 @@ async function compartir(item) {
     // En celular (y en algunos navegadores) abre el menú nativo: WhatsApp, Telegram, correo...
     // Si no existe, o fallara, se copia el enlace como antes.
     if (navigator.share) {
-        try { await navigator.share({ title: item.titulo, text: `«${item.titulo}» en Pollita Feliz`, url: link }); return; }
+        try { await navigator.share({ title: item.titulo, text: tx('«{titulo}» en Pollita Feliz', { titulo: item.titulo }), url: link }); return; }
         catch (e) { if (e.name === 'AbortError') return; } // cerró el menú a propósito: no insistimos
     }
     try { await navigator.clipboard.writeText(link); mostrarToast('Enlace copiado', 'success'); }
-    catch { window.prompt('Copia este enlace:', link); } // si el navegador no deja usar el portapapeles
+    catch { window.prompt(tx('Copia este enlace:'), link); } // si el navegador no deja usar el portapapeles
 }
 const leerHash = () => (location.hash.match(/^#p\/([\w-]+)$/) || [])[1] || null;
 function irAPublicacion(id = leerHash()) {
@@ -659,7 +664,8 @@ async function subirMiniatura(file, ctl = {}) {
 
 /* ==== utilidades puras (no tocan la página: se pueden probar sin navegador) ==== */
 // Huella digital (SHA-256) de un archivo: dos archivos idénticos dan SIEMPRE la misma huella.
-// Archivos grandes: no se lee todo (200 MB en memoria sería pesado); se usa tamaño + primer y último MB.
+// DECISIÓN DE DISEÑO (trade-off intencional): en archivos de más de 20 MB no se lee todo, para no bloquear el navegador ni gastar
+// memoria; se usa tamaño + primer y último MB. Es una huella probabilística para avisar de duplicados, no una garantía de integridad.
 async function huella(file) {
     const LIM = 20 * 1024 * 1024, MB = 1024 * 1024;
     const completo = file.size <= LIM;
@@ -772,7 +778,7 @@ function crearJob(origen, indice) {
         nombre: origen.link ? new URL(origen.link).hostname : `${origen.file.name} · ${(origen.file.size / 1048576).toFixed(1)} MB` };
 }
 const btnCola = (etiqueta, contenido, onclick) =>
-    el('button', { type: 'button', class: 'cola-btn', title: etiqueta, 'aria-label': etiqueta, onclick }, contenido); // type="button": dentro de un <form> el valor por defecto sería "submit"
+    el('button', { type: 'button', class: 'cola-btn', title: tx(etiqueta), 'aria-label': tx(etiqueta), onclick }, typeof contenido === 'string' ? tx(contenido) : contenido); // type="button": dentro de un <form> el valor por defecto sería "submit"
 
 function botonesFila(job) {
     if (['espera', 'subiendo'].includes(job.estado)) return [btnCola('Cancelar', icono('fas fa-xmark'), () => cancelarJob(job))];
@@ -794,15 +800,15 @@ function pintarFila(job) {
     }
     job.fila.dataset.estado = job.estado;
     job.barra.style.width = `${job.estado === 'ok' ? 100 : job.progreso}%`;
-    job.estadoEl.textContent = job.estado === 'subiendo' ? `${job.progreso}%` : (job.msg || TEXTO_ESTADO[job.estado]);
+    job.estadoEl.textContent = job.estado === 'subiendo' ? `${job.progreso}%` : (job.msg ? tx(job.msg, job.msgVars) : tx(TEXTO_ESTADO[job.estado]));
     if (job.estadoBotones !== job.estado) { job.acciones.replaceChildren(...botonesFila(job)); job.estadoBotones = job.estado; }
 }
 function actualizarBoton() {
     const b = $('btn-submit');
     const fallidos = estado.cola.filter((j) => j.estado === 'error').length;
     b.disabled = estado.subiendo;
-    if (estado.subiendo) b.textContent = `Subiendo ${estado.cola.filter((j) => j.estado === 'ok').length + 1}/${estado.cola.filter((j) => j.estado !== 'cancelado').length}…`;
-    else b.textContent = fallidos ? `Reintentar fallidos (${fallidos})` : (estado.destino ? 'Cifrar y subir' : 'Publicar');
+    if (estado.subiendo) b.textContent = tx('Subiendo {n}/{total}…', { n: estado.cola.filter((j) => j.estado === 'ok').length + 1, total: estado.cola.filter((j) => j.estado !== 'cancelado').length });
+    else b.textContent = fallidos ? tx('Reintentar fallidos ({n})', { n: fallidos }) : tx(estado.destino ? 'Cifrar y subir' : 'Publicar');
 }
 function limpiarCola() { estado.cola = []; $('cola-subida').replaceChildren(); $('previas').hidden = false; actualizarBoton(); }
 
@@ -838,7 +844,7 @@ async function subirJob(job) {
             if (!job.forzar) {
                 const igual = estado.items.find((i) => i.hash === job.hash && !i.borrado)
                     || estado.cola.find((j) => j !== job && j.hash === job.hash && j.estado === 'ok');
-                if (igual) { job.estado = 'duplicado'; job.msg = igual.titulo ? `Ya existe «${igual.titulo}»` : 'Repetido en esta tanda'; pintarFila(job); return; }
+                if (igual) { job.estado = 'duplicado'; job.msg = igual.titulo ? 'Ya existe «{titulo}»' : 'Repetido en esta tanda'; job.msgVars = { titulo: igual.titulo }; pintarFila(job); return; }
             }
             // 3) Subir
             const file = job.file.type.startsWith('image/') ? await comprimirImagen(job.file) : job.file;
@@ -876,9 +882,9 @@ async function procesarCola() {
     const ok = estado.cola.filter((j) => j.estado === 'ok').length;
     const sinResolver = estado.cola.filter((j) => ['error', 'duplicado'].includes(j.estado)).length; // lo cancelado ya fue decisión tuya
     if (!sinResolver) {
-        if (ok) mostrarToast(ok > 1 ? `${ok} publicados con éxito` : 'Publicado con éxito', 'success');
+        if (ok) mostrarToast(ok > 1 ? tx('{n} publicados con éxito', { n: ok }) : 'Publicado con éxito', 'success');
         $('modal-subida').classList.remove('active'); resetForm();
-    } else mostrarToast(`Se publicaron ${ok} de ${estado.cola.length}. Revisa los que quedaron en la lista.`, 'warning');
+    } else mostrarToast(tx('Se publicaron {ok} de {total}. Revisa los que quedaron en la lista.', { ok, total: estado.cola.length }), 'warning');
 }
 
 $('form-subida').addEventListener('submit', async (e) => {
@@ -900,9 +906,9 @@ $('form-subida').addEventListener('submit', async (e) => {
             const files = [...estado.seleccion]; // la selección propia (no el <input>): así puede incluir imágenes ya editadas
             if (!files.length) return mostrarToast('Selecciona al menos un archivo', 'warning');
             const grande = files.find((f) => !f.type.startsWith('image/') && f.size > 200 * 1024 * 1024);
-            if (grande) return mostrarToast(`"${grande.name}" pesa más de 200MB`, 'warning');
+            if (grande) return mostrarToast(tx('"{nombre}" pesa más de 200MB', { nombre: grande.name }), 'warning');
             const pesado = estado.destino && files.find((f) => !f.type.startsWith('image/') && f.size > LIMITE_PRIVADO);
-            if (pesado) return mostrarToast(`"${pesado.name}" pesa más de 19MB (el máximo en álbumes privados)`, 'warning');
+            if (pesado) return mostrarToast(tx('"{nombre}" pesa más de 19MB (el máximo en álbumes privados)', { nombre: pesado.name }), 'warning');
             origenes = files.map((file) => ({ file }));
         }
         estado.cola = origenes.map((o, i) => crearJob({ ...o, destino: estado.destino }, i)); // cada trabajo recuerda su destino, aunque luego cambies de pantalla
@@ -949,7 +955,7 @@ $('video-archivo').addEventListener('change', (e) => {
 function renderPrevias() {
     $('previas').querySelectorAll('img').forEach((i) => URL.revokeObjectURL(i.src)); // libera la memoria de las miniaturas anteriores
     const mb = estado.seleccion.reduce((t, f) => t + f.size, 0) / 1048576;
-    $('file-name').textContent = estado.seleccion.length > 1 ? `${estado.seleccion.length} archivos (${mb.toFixed(2)}MB)` : estado.seleccion[0] ? `${estado.seleccion[0].name} (${mb.toFixed(2)}MB)` : '';
+    $('file-name').textContent = estado.seleccion.length > 1 ? tx('{n} archivos ({mb}MB)', { n: estado.seleccion.length, mb: mb.toFixed(2) }) : estado.seleccion[0] ? `${estado.seleccion[0].name} (${mb.toFixed(2)}MB)` : '';
     $('previas').replaceChildren(...estado.seleccion.map((f, i) => {
         const esImg = f.type.startsWith('image/');
         return el('div', { class: 'previa' },
@@ -1017,7 +1023,7 @@ function aplicarTema(tema, guardar = true) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tema === 'claro' ? '#F4F1E8' : '#121212'); // color de la barra del celular
     if (guardar) ls.set('pf_tema', tema);
     const b = $('btn-tema');
-    if (b) { b.title = tema === 'claro' ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'; b.setAttribute('aria-label', b.title); }
+    if (b) { b.title = tx(tema === 'claro' ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'); b.setAttribute('aria-label', b.title); }
 }
 $('btn-tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'));
 aplicarTema(document.documentElement.dataset.tema || 'oscuro', false);
@@ -1109,9 +1115,10 @@ if (!ALBUMES_PRIVADOS) document.querySelector('.vistas').hidden = true;
 function cambiarVista(v) {
     if (v !== 'privado') bloquearAlbum(); // salir de la sección privada bloquea el álbum abierto
     estado.vista = v;
-    $('vista-publica').hidden = v !== 'publico'; $('vista-privada').hidden = v !== 'privado';
+    $('vista-publica').hidden = v !== 'publico'; $('vista-privada').hidden = v !== 'privado'; $('vista-novedades').hidden = v !== 'novedades';
     document.querySelectorAll('.vista').forEach((b) => { const on = b.dataset.vista === v; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
     if (v === 'privado') pintarAlbumes();
+    if (v === 'novedades') marcarNovedadesVistas();
 }
 document.querySelectorAll('.vista').forEach((b) => b.addEventListener('click', () => cambiarVista(b.dataset.vista)));
 
@@ -1119,7 +1126,7 @@ document.querySelectorAll('.vista').forEach((b) => b.addEventListener('click', (
 function abrirSubida(destino = null) {
     estado.destino = destino;
     const priv = !!destino;
-    $('subida-titulo').textContent = priv ? `Subir a «${destino.nombre}»` : 'Subir al rollo';
+    $('subida-titulo').textContent = tituloSubida();
     $('priv-aviso-subida').hidden = !priv;
     $('video-titulo').closest('.field').hidden = priv; // en privado el título es el nombre del archivo, y se guarda cifrado
     $('video-titulo').required = !priv;
@@ -1135,12 +1142,12 @@ function pintarAlbumes() {
     const lista = leerAlbumes();
     $('priv-lista').replaceChildren(...(lista.length ? lista.map((a) => el('article', { class: 'album-card' },
         el('div', { class: 'album-icono' }, icono('fas fa-lock')),
-        el('div', { class: 'album-datos' }, el('strong', { text: a.nombre || 'Álbum privado' }),
-            el('span', { class: 'album-meta', text: `${a.metodo === 'pin' ? 'PIN' : 'Frase secreta'} · ${agrupar(a.id).slice(0, 9)}…` })),
+        el('div', { class: 'album-datos' }, el('strong', { text: a.nombre || tx('Álbum privado') }),
+            el('span', { class: 'album-meta', text: `${a.metodo === 'pin' ? 'PIN' : tx('Frase secreta')} · ${agrupar(a.id).slice(0, 9)}…` })),
         el('div', { class: 'album-botones' },
             btnCola('Quitar de este dispositivo', icono('fas fa-xmark'), () => quitarAlbumLocal(a)),
-            el('button', { type: 'button', class: 'btn-ok', text: 'Abrir', onclick: () => pedirDesbloqueo(a) }))))
-        : [el('p', { class: 'priv-vacio-lista', text: 'Aún no tienes álbumes en este dispositivo. Crea uno, o ábrelo con su código.' })]));
+            el('button', { type: 'button', class: 'btn-ok', text: tx('Abrir'), onclick: () => pedirDesbloqueo(a) }))))
+        : [el('p', { class: 'priv-vacio-lista', text: tx('Aún no tienes álbumes en este dispositivo. Crea uno, o ábrelo con su código.') })]));
 }
 async function quitarAlbumLocal(a) {
     if (!(await confirmar('Quitar álbum', 'Solo se quita de este dispositivo. Tus archivos siguen guardados: podrás volver a abrirlo con su código y tu secreto.', 'Quitar'))) return;
@@ -1149,9 +1156,10 @@ async function quitarAlbumLocal(a) {
 
 // ---------- Crear un álbum ----------
 const metodoElegido = () => document.querySelector('input[name="metodo"]:checked').value;
+const etiquetaMetodo = () => { $('album-secreto-etq').textContent = tx(metodoElegido() === 'pin' ? 'PIN (8 a 12 dígitos)' : 'Frase secreta (mínimo 10 caracteres)'); };
 function ajustarMetodo() {
     const pin = metodoElegido() === 'pin';
-    $('album-secreto-etq').textContent = pin ? 'PIN (6 a 12 dígitos)' : 'Frase secreta (mínimo 10 caracteres)';
+    etiquetaMetodo();
     for (const id of ['album-secreto', 'album-secreto2']) { $(id).inputMode = pin ? 'numeric' : 'text'; $(id).value = ''; }
 }
 document.querySelectorAll('input[name="metodo"]').forEach((r) => r.addEventListener('change', ajustarMetodo));
@@ -1159,13 +1167,13 @@ $('btn-crear-album').addEventListener('click', () => { $('form-album').reset(); 
 $('album-cerrar').addEventListener('click', () => $('album-modal').classList.remove('active'));
 $('form-album').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const err = (m) => { $('album-error').textContent = m; $('album-error').hidden = false; };
+    const err = (m) => { $('album-error').textContent = tx(m); $('album-error').dataset.clave = m; $('album-error').hidden = false; };
     if (!estado.user) return err('Aún no hay sesión. Recarga la página.');
     const nombre = $('album-nombre').value.trim(), metodo = metodoElegido(), s1 = $('album-secreto').value, s2 = $('album-secreto2').value;
     if (!nombre) return err('Ponle un nombre al álbum');
     const malo = validarSecreto(s1, metodo); if (malo) return err(malo);
     if (s1 !== s2) return err('Los dos secretos no coinciden');
-    $('album-error').hidden = true; $('album-crear').disabled = true; $('album-crear').textContent = 'Creando…'; // derivar la llave tarda ~1 s a propósito
+    $('album-error').hidden = true; $('album-crear').disabled = true; $('album-crear').textContent = tx('Creando…'); // derivar la llave tarda ~1 s a propósito
     try {
         const { id, recup, doc: d, mk } = await crearAlbumCripto(nombre, s1, metodo);
         const batch = writeBatch(db);
@@ -1175,8 +1183,8 @@ $('form-album').addEventListener('submit', async (e) => {
         recordarAlbum({ id, nombre, metodo });
         $('album-modal').classList.remove('active'); $('form-album').reset();
         mostrarCodigos(id, recup, () => entrarAlbum({ id, nombre, metodo }, mk, { ...d, uid: estado.user.uid }));
-    } catch (e2) { console.error(e2); err('No se pudo crear el álbum' + cod(e2)); }
-    finally { $('album-crear').disabled = false; $('album-crear').textContent = 'Crear álbum'; }
+    } catch (e2) { console.error(e2); err(tx('No se pudo crear el álbum') + cod(e2)); }
+    finally { $('album-crear').disabled = false; $('album-crear').textContent = tx('Crear álbum'); }
 });
 // El código y la clave de recuperación se muestran UNA vez; al continuar se borran de la pantalla.
 function mostrarCodigos(id, recup, alContinuar) {
@@ -1188,7 +1196,7 @@ function mostrarCodigos(id, recup, alContinuar) {
 $('guardar-ok').addEventListener('change', (e) => { $('guardar-continuar').disabled = !e.target.checked; });
 document.querySelectorAll('[data-copiar]').forEach((b) => b.addEventListener('click', async () => {
     const texto = $(b.dataset.copiar).textContent;
-    try { await navigator.clipboard.writeText(texto); mostrarToast('Copiado', 'success'); } catch { window.prompt('Copia este texto:', texto); }
+    try { await navigator.clipboard.writeText(texto); mostrarToast('Copiado', 'success'); } catch { window.prompt(tx('Copia este texto:'), texto); }
 }));
 
 // ---------- Abrir con un código (otro dispositivo, o si borraste los datos del navegador) ----------
@@ -1196,7 +1204,7 @@ $('btn-abrir-codigo').addEventListener('click', () => { $('codigo-input').value 
 $('codigo-cancelar').addEventListener('click', () => $('codigo-modal').classList.remove('active'));
 $('form-codigo').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const err = (m) => { $('codigo-error').textContent = m; $('codigo-error').hidden = false; };
+    const err = (m) => { $('codigo-error').textContent = tx(m); $('codigo-error').dataset.clave = m; $('codigo-error').hidden = false; };
     const id = normalizarCodigo($('codigo-input').value);
     if (!CODIGO_VALIDO.test(id)) return err('Ese código no parece válido (son 26 letras y números)');
     try {
@@ -1205,7 +1213,7 @@ $('form-codigo').addEventListener('submit', async (e) => {
         const album = leerAlbumes().find((a) => a.id === id) || { id, nombre: null, metodo: snap.data().metodo };
         recordarAlbum(album); pintarAlbumes();
         $('codigo-modal').classList.remove('active'); pedirDesbloqueo(album);
-    } catch (e2) { console.error(e2); err('No se pudo comprobar el código' + cod(e2)); }
+    } catch (e2) { console.error(e2); err(tx('No se pudo comprobar el código') + cod(e2)); }
 });
 
 // ---------- Desbloquear ----------
@@ -1213,26 +1221,26 @@ let albumPorAbrir = null, usandoRecup = false;
 const intentos = new Map(); // intentos fallidos por álbum (en memoria): pausa creciente. Es un freno para quien mira por encima del hombro; la defensa real es el cálculo lento (PBKDF2)
 function configurarDesbloqueo() {
     const a = albumPorAbrir, pin = a.metodo === 'pin' && !usandoRecup, inp = $('desbloqueo-input');
-    $('desbloqueo-titulo').textContent = `Desbloquear «${a.nombre || 'álbum privado'}»`;
+    $('desbloqueo-titulo').textContent = tx('Desbloquear «{nombre}»', { nombre: a.nombre || tx('álbum privado') });
     inp.value = ''; inp.inputMode = pin ? 'numeric' : 'text';
-    inp.placeholder = usandoRecup ? 'Clave de recuperación' : pin ? 'PIN' : 'Frase secreta';
-    $('desbloqueo-recup').textContent = usandoRecup ? (a.metodo === 'pin' ? 'Usar mi PIN' : 'Usar mi frase') : 'Usé una clave de recuperación';
+    inp.placeholder = tx(usandoRecup ? 'Clave de recuperación' : pin ? 'PIN' : 'Frase secreta');
+    $('desbloqueo-recup').textContent = tx(usandoRecup ? (a.metodo === 'pin' ? 'Usar mi PIN' : 'Usar mi frase') : 'Usé una clave de recuperación');
     $('desbloqueo-error').hidden = true;
 }
 function pedirDesbloqueo(album) {
     albumPorAbrir = album; usandoRecup = false; configurarDesbloqueo();
     $('desbloqueo-modal').classList.add('active'); $('desbloqueo-input').focus();
 }
-const errorDesbloqueo = (m) => { $('desbloqueo-error').textContent = m; $('desbloqueo-error').hidden = false; };
+const errorDesbloqueo = (m) => { $('desbloqueo-error').textContent = tx(m); $('desbloqueo-error').dataset.clave = m; $('desbloqueo-error').hidden = false; };
 $('desbloqueo-recup').addEventListener('click', () => { usandoRecup = !usandoRecup; configurarDesbloqueo(); $('desbloqueo-input').focus(); });
 $('desbloqueo-cancelar').addEventListener('click', () => $('desbloqueo-modal').classList.remove('active'));
 $('form-desbloqueo').addEventListener('submit', async (e) => {
     e.preventDefault();
     const a = albumPorAbrir, secreto = $('desbloqueo-input').value;
     const espera = (intentos.get(a.id)?.hasta || 0) - Date.now();
-    if (espera > 0) return errorDesbloqueo(`Espera ${Math.ceil(espera / 1000)} s antes de volver a intentar`);
+    if (espera > 0) return errorDesbloqueo(tx('Espera {s} s antes de volver a intentar', { s: Math.ceil(espera / 1000) }));
     if (!secreto) return;
-    $('desbloqueo-ok').disabled = true; $('desbloqueo-ok').textContent = 'Desbloqueando…';
+    $('desbloqueo-ok').disabled = true; $('desbloqueo-ok').textContent = tx('Desbloqueando…');
     try {
         const snap = await getDoc(doc(db, 'albumes', a.id));
         if (!snap.exists()) { $('desbloqueo-modal').classList.remove('active'); return mostrarToast('Este álbum ya no existe', 'error'); }
@@ -1245,8 +1253,9 @@ $('form-desbloqueo').addEventListener('submit', async (e) => {
             const n = (intentos.get(a.id)?.n || 0) + 1;
             intentos.set(a.id, { n, hasta: Date.now() + (n >= 3 ? Math.min(30, 2 ** (n - 2)) * 1000 : 0) }); // desde el 3.er fallo: 2 s, 4 s, 8 s... hasta 30 s
             errorDesbloqueo(usandoRecup ? 'Clave de recuperación incorrecta' : 'Frase o PIN incorrectos');
-        } else { console.error(err); errorDesbloqueo('No se pudo abrir el álbum' + cod(err)); }
-    } finally { $('desbloqueo-ok').disabled = false; $('desbloqueo-ok').textContent = 'Desbloquear'; }
+        } else if (['DOC_INVALIDO', 'PARAMETROS_INVALIDOS'].includes(err.message)) { console.error(err); errorDesbloqueo('El álbum parece dañado o no es compatible'); }
+        else { console.error(err); errorDesbloqueo(tx('No se pudo abrir el álbum') + cod(err)); }
+    } finally { $('desbloqueo-ok').disabled = false; $('desbloqueo-ok').textContent = tx('Desbloquear'); }
 });
 
 // ---------- Dentro del álbum ----------
@@ -1267,7 +1276,7 @@ async function entrarAlbum(album, mk, d) {
         if (estado.privado !== p) return; // se bloqueó mientras descifrábamos
         p.items = items; p.idsTodos = docs.map((x) => x.id);
         pintarGridPrivado();
-    }, (err) => { console.error(err); mostrarToast('No se pudo cargar el álbum' + cod(err), 'error'); });
+    }, (err) => { console.error(err); mostrarToast(tx('No se pudo cargar el álbum') + cod(err), 'error'); });
 }
 function bloquearAlbum(aviso) {
     const p = estado.privado; if (!p) return;
@@ -1284,7 +1293,7 @@ $('priv-bloquear').addEventListener('click', () => bloquearAlbum());
 $('priv-subir').addEventListener('click', () => { const d = destinoActual(); if (d) abrirSubida(d); });
 $('priv-codigo').addEventListener('click', async () => {
     const t = agrupar(estado.privado.id);
-    try { await navigator.clipboard.writeText(t); mostrarToast('Código del álbum copiado', 'success'); } catch { window.prompt('Código del álbum:', t); }
+    try { await navigator.clipboard.writeText(t); mostrarToast('Código del álbum copiado', 'success'); } catch { window.prompt(tx('Código del álbum:'), t); }
 });
 // Bloqueo automático: por inactividad, por estar en segundo plano y al cerrar la pestaña.
 ['click', 'keydown', 'pointerdown', 'touchstart'].forEach((t) => document.addEventListener(t, () => { if (estado.privado) estado.privado.ultimoUso = Date.now(); }, { passive: true }));
@@ -1311,9 +1320,9 @@ function urlDe(item, campo) { // guarda en caché la promesa: un archivo se baja
 const obsMini = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) { obsMini.unobserve(en.target); en.target.__cargar?.(); } }), { rootMargin: '200px' });
 function crearTarjetaPrivada(item, i) {
     const ph = el('div', { class: 'priv-ph' }, icono(item.meta.tipo === 'video' ? 'fas fa-film' : 'far fa-image'));
-    const media = el('div', { class: 'card-media', role: 'button', tabindex: '0', 'aria-label': `Abrir «${item.meta.titulo}»`, onclick: () => abrirVisor(i),
+    const media = el('div', { class: 'card-media', role: 'button', tabindex: '0', 'aria-label': tx('Abrir «{titulo}»', { titulo: item.meta.titulo }), onclick: () => abrirVisor(i),
         onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirVisor(i); } } },
-        el('div', { class: 'card-badges' }, el('span', { class: 'card-badge', text: item.meta.tipo === 'video' ? 'Video' : 'Imagen' })), ph);
+        el('div', { class: 'card-badges' }, el('span', { class: 'card-badge', text: tx(item.meta.tipo === 'video' ? 'Video' : 'Imagen') })), ph);
     media.__cargar = async () => {
         if (!item.m) return;
         try { ph.replaceWith(el('img', { src: await urlDe(item, 'mini'), alt: '' })); } catch { /* se queda el ícono */ }
@@ -1337,13 +1346,13 @@ async function descargarPrivado(item) {
     } catch (e) { console.error(e); mostrarToast('No se pudo descifrar el archivo', 'error'); }
 }
 async function eliminarItemPrivado(item) {
-    if (!(await confirmar('Eliminar archivo', `«${item.meta.titulo}» se borrará del álbum.`))) return;
+    if (!(await confirmar('Eliminar archivo', tx('«{titulo}» se borrará del álbum.', { titulo: item.meta.titulo })))) return;
     try { await deleteDoc(doc(db, 'albumes', estado.privado.id, 'items', item.id)); mostrarToast('Archivo eliminado', 'success'); }
-    catch (e) { console.error(e); mostrarToast('No tienes permiso para eliminar esto' + cod(e), 'error'); }
+    catch (e) { console.error(e); mostrarToast(tx('No tienes permiso para eliminar esto') + cod(e), 'error'); }
 }
 $('priv-eliminar').addEventListener('click', async () => {
     const p = estado.privado;
-    if (!(await confirmar('Eliminar álbum', `Se borrarán «${p.nombre}» y todo lo que contiene. No se puede deshacer.`))) return;
+    if (!(await confirmar('Eliminar álbum', tx('Se borrarán «{nombre}» y todo lo que contiene. No se puede deshacer.', { nombre: p.nombre })))) return;
     try {
         for (let i = 0; i < p.idsTodos.length; i += 400) { // un batch admite hasta 500 operaciones
             const b = writeBatch(db); p.idsTodos.slice(i, i + 400).forEach((x) => b.delete(doc(db, 'albumes', p.id, 'items', x))); await b.commit();
@@ -1351,7 +1360,7 @@ $('priv-eliminar').addEventListener('click', async () => {
         await deleteDoc(doc(db, 'albumes', p.id)); // primero los archivos: las reglas del álbum dependen de que este documento exista
         guardarAlbumes(leerAlbumes().filter((a) => a.id !== p.id));
         bloquearAlbum(); mostrarToast('Álbum eliminado', 'success');
-    } catch (e) { console.error(e); mostrarToast('No se pudo eliminar el álbum' + cod(e), 'error'); }
+    } catch (e) { console.error(e); mostrarToast(tx('No se pudo eliminar el álbum') + cod(e), 'error'); }
 });
 
 // ---------- Visor ----------
@@ -1362,12 +1371,12 @@ async function abrirVisor(i) {
     $('visor-priv').classList.add('active');
     $('visor-titulo').textContent = item.meta.titulo;
     $('visor-contador').textContent = `${i + 1} / ${p.items.length}${item.meta.tomada ? ` · ${fmtFecha(item.meta.tomada)}` : ''}`;
-    $('visor-medio').replaceChildren(el('p', { class: 'visor-cargando', text: 'Descifrando…' }));
+    $('visor-medio').replaceChildren(el('p', { class: 'visor-cargando', text: tx('Descifrando…') }));
     try {
         const url = await urlDe(item, 'archivo');
         if (visorIdx !== i || !estado.privado) return; // cambiaste de archivo mientras se descifraba
         $('visor-medio').replaceChildren(item.meta.tipo === 'video' ? el('video', { src: url, controls: '', autoplay: '', playsinline: '' }) : el('img', { src: url, alt: item.meta.titulo }));
-    } catch (e) { console.error(e); if (visorIdx === i) $('visor-medio').replaceChildren(el('p', { class: 'visor-cargando', text: 'No se pudo descifrar este archivo' })); }
+    } catch (e) { console.error(e); if (visorIdx === i) $('visor-medio').replaceChildren(el('p', { class: 'visor-cargando', text: tx('No se pudo descifrar este archivo') })); }
 }
 function cerrarVisor() { $('visor-priv').classList.remove('active'); $('visor-medio').replaceChildren(); }
 const moverVisor = (d) => { const n = estado.privado?.items.length; if (n) abrirVisor((visorIdx + d + n) % n); };
@@ -1376,8 +1385,8 @@ $('visor-prev').addEventListener('click', () => moverVisor(-1));
 $('visor-next').addEventListener('click', () => moverVisor(1));
 document.addEventListener('keydown', (e) => { if ($('visor-priv').classList.contains('active')) { if (e.key === 'ArrowRight') moverVisor(1); if (e.key === 'ArrowLeft') moverVisor(-1); } });
 function cerrarPrivTop() { // Escape cierra el modal de álbumes que esté arriba
-    for (const id of ['visor-priv', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
-        if ($(id).classList.contains('active')) { if (id === 'visor-priv') cerrarVisor(); else $(id).classList.remove('active'); return true; }
+    for (const id of ['visor-priv', 'coment-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
+        if ($(id).classList.contains('active')) { if (id === 'visor-priv') cerrarVisor(); else if (id === 'coment-modal') cerrarComentarios(); else $(id).classList.remove('active'); return true; }
     }
     return false;
 }
@@ -1417,5 +1426,173 @@ async function subirPrivado(job, abortado) {
     batch.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() });
     await batch.commit();
 }
+
+// =====================================================================
+// NOVEDADES: versiones, próximas actualizaciones y eventos del sitio.
+// Todos leen; solo el admin escribe (lo exige firestore.rules en el servidor, no solo esta interfaz).
+// =====================================================================
+const TIPOS_NOVEDAD = { version: 'Versión', proximamente: 'Próximamente', evento: 'Evento', aviso: 'Aviso' };
+const msNovedad = (n) => n.fecha?.toMillis?.() ?? Date.now(); // mientras el servidor aún no pone la hora, se usa la del reloj local
+onSnapshot(query(collection(db, 'novedades'), orderBy('fecha', 'desc')), (snap) => {
+    novState.lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    pintarNovedades(); actualizarPuntoNovedades();
+}, (err) => { console.error(err); mostrarToast('Error al cargar las novedades', 'error'); });
+
+function pintarNovedades() {
+    // Las fijadas arriba; dentro de cada grupo, las más recientes primero. Todo el texto entra por textContent (nunca como HTML).
+    const lista = [...novState.lista].sort((a, b) => (b.fijada === true) - (a.fijada === true) || msNovedad(b) - msNovedad(a));
+    $('nov-vacio').hidden = lista.length > 0;
+    $('nov-lista').replaceChildren(...lista.map((n) => el('article', { class: 'nov-card' + (n.fijada ? ' fijada' : ''), 'data-id': n.id },
+        el('div', { class: 'nov-cab' },
+            el('span', { class: 'nov-tipo', text: tx(TIPOS_NOVEDAD[n.tipo] || 'Aviso') }),
+            n.version ? el('span', { class: 'nov-version', text: `v${String(n.version).replace(/^v/i, '')}` }) : null,
+            n.fijada ? el('span', { class: 'nov-fijada', title: tx('Fijada'), 'aria-label': tx('Fijada') }, icono('fas fa-thumbtack')) : null,
+            el('time', { class: 'nov-fecha', text: fmtFecha(msNovedad(n)) })),
+        el('h3', { class: 'nov-titulo', text: n.titulo }),
+        el('p', { class: 'nov-texto', text: n.texto }),
+        esAdmin() ? el('div', { class: 'nov-acciones' }, btnCola('Editar novedad', icono('fas fa-pen'), () => editarNovedad(n)), btnCola('Eliminar novedad', icono('fas fa-trash'), () => eliminarNovedad(n))) : null)));
+}
+function pintarFormNov() { // el título y el botón cambian según estés creando o editando
+    const ed = !!novState.editando;
+    $('nov-form-titulo').textContent = tx(ed ? 'Editar novedad' : 'Publicar novedad');
+    $('nov-publicar').textContent = tx(ed ? 'Guardar cambios' : 'Publicar');
+    $('nov-cancelar').textContent = tx('Cancelar edición'); $('nov-cancelar').hidden = !ed;
+}
+function editarNovedad(n) {
+    novState.editando = n;
+    $('nov-tipo').value = n.tipo; $('nov-version').value = n.version || ''; $('nov-titulo').value = n.titulo; $('nov-texto').value = n.texto; $('nov-fijada').checked = !!n.fijada;
+    pintarFormNov(); $('nov-titulo').focus();
+}
+function limpiarFormNov() { novState.editando = null; $('form-nov').reset(); $('nov-error').hidden = true; pintarFormNov(); }
+$('nov-cancelar').addEventListener('click', limpiarFormNov);
+$('form-nov').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = (m) => { $('nov-error').textContent = tx(m); $('nov-error').dataset.clave = m; $('nov-error').hidden = false; };
+    if (!esAdmin()) return err('Solo el admin puede publicar novedades');
+    const titulo = $('nov-titulo').value.trim(), texto = $('nov-texto').value.trim(), version = $('nov-version').value.trim();
+    if (!titulo || !texto) return err('Escribe un título y el texto');
+    const d = { titulo, texto, tipo: $('nov-tipo').value, fijada: $('nov-fijada').checked };
+    $('nov-error').hidden = true; $('nov-publicar').disabled = true;
+    try {
+        if (novState.editando) {
+            await updateDoc(doc(db, 'novedades', novState.editando.id), { ...d, version: version || deleteField() }); // sin versión: se borra el campo
+            mostrarToast('Novedad actualizada', 'success');
+        } else {
+            const b = writeBatch(db);
+            b.set(doc(collection(db, 'novedades')), { ...d, ...(version ? { version } : {}), fecha: serverTimestamp() });
+            await b.commit(); mostrarToast('Novedad publicada', 'success');
+        }
+        limpiarFormNov();
+    } catch (e2) { console.error(e2); err(tx('No se pudo guardar la novedad') + cod(e2)); }
+    finally { $('nov-publicar').disabled = false; }
+});
+async function eliminarNovedad(n) {
+    if (!(await confirmar('Eliminar novedad', tx('«{titulo}» se borrará para todos.', { titulo: n.titulo })))) return;
+    try { await deleteDoc(doc(db, 'novedades', n.id)); mostrarToast('Novedad eliminada', 'success'); }
+    catch (e) { console.error(e); mostrarToast(tx('No tienes permiso para hacer esto') + cod(e), 'error'); }
+}
+// Puntito en la pestaña cuando hay novedades que no has visto (se guarda en este dispositivo la fecha de la última que viste).
+function actualizarPuntoNovedades() {
+    const ultima = Math.max(0, ...novState.lista.map(msNovedad));
+    const hay = ultima > (Number(ls.get('pf_nov_visto')) || 0) && estado.vista !== 'novedades';
+    const b = document.querySelector('.vista[data-vista="novedades"]');
+    b.classList.toggle('con-punto', hay); if (hay) b.title = tx('Hay novedades sin leer'); else b.removeAttribute('title');
+}
+function marcarNovedadesVistas() { ls.set('pf_nov_visto', String(Math.max(0, ...novState.lista.map(msNovedad)))); actualizarPuntoNovedades(); }
+
+// =====================================================================
+// COMENTARIOS de las publicaciones de la galería pública (los álbumes privados no tienen).
+// Cada comentario es un documento en galeria/{id}/comentarios. Leer es público; escribir pide una sesión (la anónima basta)
+// y las reglas exigen texto corto, tu propio uid y el mismo ritmo anti-spam que las subidas.
+// =====================================================================
+const MAX_COMENT = 280;
+const fmtFechaHora = (ms) => new Intl.DateTimeFormat(localeActual(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(ms);
+function abrirComentarios(item) {
+    cerrarComentarios(); // si había otra publicación abierta, se deja de escuchar
+    comentActual = { id: item.id, titulo: item.titulo, duenoPost: item.uid, items: [], unsub: null };
+    $('coment-post').textContent = item.titulo; // el título lo escribió un usuario: solo textContent
+    $('coment-alias').value = ls.get('pf_alias') || ''; $('coment-texto').value = ''; $('coment-error').hidden = true; actualizarContador();
+    $('coment-modal').classList.add('active'); $('coment-texto').focus();
+    comentActual.unsub = onSnapshot(query(collection(db, 'galeria', item.id, 'comentarios'), orderBy('fecha', 'asc')), (snap) => {
+        if (comentActual?.id !== item.id) return; // por si llega tarde, cuando ya abriste otra publicación
+        comentActual.items = snap.docs.map((d) => ({ id: d.id, ...d.data() })); refrescarComentarios();
+    }, (err) => { console.error(err); mostrarToast('No se pudieron cargar los comentarios', 'error'); });
+}
+function cerrarComentarios() { comentActual?.unsub?.(); comentActual = null; $('coment-modal').classList.remove('active'); }
+function refrescarComentarios() {
+    const c = comentActual; if (!c) return;
+    $('coment-vacio').hidden = c.items.length > 0;
+    $('coment-lista').replaceChildren(...c.items.map((m) => {
+        const mio = !!estado.user && m.uid === estado.user.uid;
+        const puedeBorrar = mio || esAdmin() || (!!estado.user && c.duenoPost === estado.user.uid); // las reglas lo vuelven a comprobar en el servidor
+        return el('li', { class: 'coment' + (mio ? ' mio' : '') },
+            el('div', { class: 'coment-cab' },
+                el('strong', { text: m.alias || tx('Anónimo') }), mio ? el('span', { text: tx('(tú)') }) : null,
+                el('time', { text: fmtFechaHora(m.fecha?.toMillis?.() ?? Date.now()) }),
+                puedeBorrar ? btnCola('Eliminar comentario', icono('fas fa-trash'), () => eliminarComentario(m)) : null),
+            el('p', { class: 'coment-texto', text: m.texto }));
+    }));
+    $('coment-lista').scrollTop = $('coment-lista').scrollHeight;
+}
+async function eliminarComentario(m) {
+    if (!comentActual) return;
+    try { await deleteDoc(doc(db, 'galeria', comentActual.id, 'comentarios', m.id)); mostrarToast('Comentario eliminado', 'success'); }
+    catch (e) { console.error(e); mostrarToast(tx('No se pudo eliminar el comentario') + cod(e), 'error'); }
+}
+function actualizarContador() { $('coment-contador').textContent = `${$('coment-texto').value.length} / ${MAX_COMENT}`; }
+$('coment-texto').addEventListener('input', actualizarContador);
+$('coment-cerrar').addEventListener('click', cerrarComentarios);
+$('form-coment').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const c = comentActual; if (!c) return;
+    const err = (m) => { $('coment-error').textContent = tx(m); $('coment-error').dataset.clave = m; $('coment-error').hidden = false; };
+    const texto = $('coment-texto').value.trim(), alias = $('coment-alias').value.trim();
+    if (!texto) return err('Escribe algo antes de enviar');
+    if (!estado.user) return err('Aún no hay sesión. Recarga la página.');
+    $('coment-error').hidden = true; ls.set('pf_alias', alias);
+    $('coment-enviar').disabled = true; $('coment-enviar').textContent = tx('Enviando…');
+    try {
+        await esperar(Math.max(0, ultimaPublicacion + 3500 - Date.now())); // respeta el cooldown de las reglas
+        const b = writeBatch(db);
+        b.set(doc(collection(db, 'galeria', c.id, 'comentarios')), { texto, ...(alias ? { alias } : {}), uid: estado.user.uid, fecha: serverTimestamp() });
+        b.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() }); // la marca de "última publicación" que comprueban las reglas
+        await b.commit(); ultimaPublicacion = Date.now();
+        $('coment-texto').value = ''; actualizarContador();
+    } catch (e2) { console.error(e2); err(tx('No se pudo enviar el comentario') + cod(e2)); }
+    finally { $('coment-enviar').disabled = false; $('coment-enviar').textContent = tx('Enviar'); }
+});
+
+// =====================================================================
+// IDIOMAS (español / inglés). El diccionario vive en i18n.js: tx('texto en español') devuelve la traducción.
+// Lo que está en el HTML se traduce solo (data-i18n); lo que el JS escribe en pantalla se vuelve a dibujar aquí.
+// =====================================================================
+const tituloSubida = () => estado.destino ? tx('Subir a «{nombre}»', { nombre: estado.destino.nombre }) : tx('Subir al rollo');
+function aplicarIdioma(l, guardar = true) {
+    setIdioma(l, guardar);
+    traducirDocumento();
+    const b = $('btn-idioma');
+    b.textContent = idiomaActual() === 'en' ? 'ES' : 'EN'; // el botón muestra el idioma al que se cambia
+    b.title = tx(idiomaActual() === 'en' ? 'Cambiar a español' : 'Cambiar a inglés'); b.setAttribute('aria-label', b.title);
+    // Lo que no está en el HTML se redibuja en el idioma nuevo:
+    aplicarTema(document.documentElement.dataset.tema || 'oscuro', false);
+    actualizarUIAdmin(); actualizarBoton(); renderPrevias(); mostrarPagina(); pintarAlbumes(); etiquetaMetodo();
+    $('subida-titulo').textContent = tituloSubida();
+    pintarFormNov(); pintarNovedades(); actualizarPuntoNovedades(); refrescarComentarios(); // novedades y comentarios se redibujan en el idioma nuevo
+    estado.cola.forEach((j) => { j.estadoBotones = null; pintarFila(j); });
+    if (estado.privado) pintarGridPrivado();
+    if (!$('album-crear').disabled) $('album-crear').textContent = tx('Crear álbum');        // botones con texto fijo en el HTML que el JS solo cambia al enviar
+    if (!$('desbloqueo-ok').disabled) $('desbloqueo-ok').textContent = tx('Desbloquear');
+    for (const id of ['album-error', 'codigo-error', 'desbloqueo-error', 'nov-error', 'coment-error']) { const e = $(id); if (!e.hidden && e.dataset.clave) e.textContent = tx(e.dataset.clave); } // un mensaje ya mostrado se traduce también
+    if ($('lightbox').classList.contains('active')) pintarLightbox();
+    if (albumPorAbrir) { // la ventana de desbloqueo (abierta o no) se redibuja, conservando lo que ya escribiste y el error mostrado
+        const v = $('desbloqueo-input').value, oculto = $('desbloqueo-error').hidden, clave = $('desbloqueo-error').dataset.clave;
+        configurarDesbloqueo(); $('desbloqueo-input').value = v;
+        if (!oculto && clave) { $('desbloqueo-error').textContent = tx(clave); $('desbloqueo-error').hidden = false; }
+    } else { // todavía no se abrió ningún álbum: los textos que trae el HTML por defecto
+        $('desbloqueo-titulo').textContent = tx('Desbloquear álbum'); $('desbloqueo-recup').textContent = tx('Usé una clave de recuperación'); $('desbloqueo-input').placeholder = tx('Frase secreta');
+    }
+}
+$('btn-idioma').addEventListener('click', () => aplicarIdioma(idiomaActual() === 'es' ? 'en' : 'es'));
+aplicarIdioma(idiomaInicial(), false); // al cargar: el idioma guardado o, si no hay, el del navegador (sin guardarlo todavía)
 
 console.log('%cPollita Feliz', 'color:#e91e63;font-size:14px;font-weight:bold;');

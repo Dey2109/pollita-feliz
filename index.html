@@ -56,6 +56,7 @@
         <nav class="vistas" aria-label="Secciones" data-i18n-attr="aria-label">
             <button type="button" class="vista active" data-vista="publico" aria-pressed="true"><i class="fas fa-images"></i> <span data-i18n>Galería</span></button>
             <button type="button" class="vista" data-vista="privado" aria-pressed="false"><i class="fas fa-lock"></i> <span data-i18n>Álbumes privados</span></button>
+            <button type="button" class="vista" data-vista="novedades" aria-pressed="false"><i class="fas fa-bullhorn"></i> <span data-i18n>Novedades</span></button>
         </nav>
 
         <div id="vista-publica">
@@ -121,6 +122,27 @@
                 <div id="priv-grid" class="grid"></div>
                 <p id="priv-vacio" class="empty" hidden data-i18n>Este álbum está vacío. Sube tu primera foto o video.</p>
             </div>
+        </section>
+
+        <!-- NOVEDADES: todos leen; el formulario solo aparece para el admin -->
+        <section id="vista-novedades" hidden aria-label="Novedades" data-i18n-attr="aria-label">
+            <div class="toolbar"><h2 data-i18n>Novedades</h2></div>
+            <p class="priv-intro" data-i18n>Versiones, próximas actualizaciones y eventos del sitio.</p>
+            <form id="form-nov" class="nov-form" autocomplete="off" hidden>
+                <h3 id="nov-form-titulo">Publicar novedad</h3>
+                <div class="nov-fila">
+                    <div class="field"><label for="nov-tipo" data-i18n>Tipo</label>
+                        <select id="nov-tipo"><option value="version" data-i18n>Versión</option><option value="proximamente" data-i18n>Próximamente</option><option value="evento" data-i18n>Evento</option><option value="aviso" data-i18n>Aviso</option></select></div>
+                    <div class="field"><label for="nov-version" data-i18n>Versión (ej. 2.1)</label><input type="text" id="nov-version" maxlength="20"></div>
+                </div>
+                <div class="field"><label for="nov-titulo" data-i18n>Título</label><input type="text" id="nov-titulo" maxlength="80" required></div>
+                <div class="field"><label for="nov-texto" data-i18n>Texto</label><textarea id="nov-texto" maxlength="1500" rows="5" required></textarea></div>
+                <label class="check"><input type="checkbox" id="nov-fijada"><span data-i18n>Fijar arriba</span></label>
+                <p id="nov-error" class="form-error" role="alert" hidden></p>
+                <div class="modal-actions"><button type="button" id="nov-cancelar" class="btn-cancel" hidden>Cancelar edición</button><button type="submit" id="nov-publicar" class="btn-submit">Publicar</button></div>
+            </form>
+            <div id="nov-lista" class="nov-lista"></div>
+            <p id="nov-vacio" class="empty" hidden data-i18n>Aún no hay novedades.</p>
         </section>
     </main>
 
@@ -190,6 +212,23 @@
                 <button id="confirm-modal-cancel" class="btn-cancel" data-i18n>Cancelar</button>
                 <button id="confirm-modal-ok" class="btn-danger">Eliminar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- COMENTARIOS de una publicación -->
+    <div id="coment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="coment-titulo">
+        <div class="modal-box coment-box">
+            <button type="button" class="modal-close" id="coment-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+            <h3 id="coment-titulo" data-i18n>Comentarios</h3>
+            <p id="coment-post" class="coment-post"></p>
+            <ul id="coment-lista" class="coment-lista" aria-live="polite"></ul>
+            <p id="coment-vacio" class="coment-vacio" hidden data-i18n>Sé el primero en comentar.</p>
+            <form id="form-coment" autocomplete="off">
+                <input type="text" id="coment-alias" maxlength="24" placeholder="Tu nombre (opcional)" aria-label="Tu nombre (opcional)" data-i18n-attr="placeholder,aria-label">
+                <textarea id="coment-texto" maxlength="280" rows="3" required placeholder="Escribe un comentario…" aria-label="Escribe un comentario…" data-i18n-attr="placeholder,aria-label"></textarea>
+                <p id="coment-error" class="form-error" role="alert" hidden></p>
+                <div class="coment-pie"><span id="coment-contador">0 / 280</span><button type="submit" class="btn-submit" id="coment-enviar" data-i18n>Enviar</button></div>
+            </form>
         </div>
     </div>
 
