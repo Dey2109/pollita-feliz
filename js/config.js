@@ -30,7 +30,7 @@ const app = initializeApp(firebaseConfig);
 const APPCHECK_SITE_KEY = "6LewUwouAAAAAICzI6EyqCHS0Ny1tpvYsfix834t";
 // Dominios donde reCAPTCHA SÍ funciona (los que registraste en la clave). En cualquier otro sitio
 // (tu computadora, por ejemplo) se usa el token de depuración que imprime la consola.
-const SITIOS_REGISTRADOS = ["dey2109.github.io"];
+const SITIOS_REGISTRADOS = ["dey2109.github.io", "pollita-f.netlify.app"];
 
 if (APPCHECK_SITE_KEY && !APPCHECK_SITE_KEY.startsWith("PEGA_")) {
     if (!SITIOS_REGISTRADOS.includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
