@@ -22,7 +22,7 @@ service cloud.firestore {
 
       // CREAR: sesión válida + datos con forma exacta + 3 segundos entre publicaciones.
       allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['titulo', 'url', 'tipo', 'uid', 'fecha', 'likedBy', 'thumb', 'hash', 'tomada'])
+        && request.resource.data.keys().hasOnly(['titulo', 'url', 'tipo', 'uid', 'fecha', 'likedBy', 'thumb', 'hash', 'tomada', 'album'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.titulo is string
         && request.resource.data.titulo.size() > 0
@@ -44,6 +44,10 @@ service cloud.firestore {
         // Huella (para avisar de duplicados) y fecha de toma de la foto: opcionales, con tipo y tamaño controlados.
         && (!('hash' in request.resource.data) || (request.resource.data.hash is string && request.resource.data.hash.size() <= 80))
         && (!('tomada' in request.resource.data) || request.resource.data.tomada is number)
+        // Si la publicación va dentro de un ÁLBUM PÚBLICO, ese álbum debe existir y ser tuyo (o ser tú el admin).
+        && (!('album' in request.resource.data)
+            || (request.resource.data.album is string && request.resource.data.album.size() <= 40
+                && (get(/databases/$(database)/documents/albumesPublicos/$(request.resource.data.album)).data.uid == request.auth.uid || esAdmin())))
         && request.resource.data.tipo in ['imagen', 'video', 'enlace']
         && request.resource.data.fecha == request.time            // la fecha la pone el servidor, no el cliente
         && request.resource.data.likedBy.size() == 0              // nadie nace con likes inflados
@@ -96,6 +100,25 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/galeria/$(id)).data.uid == request.auth.uid
           || esAdmin());
       }
+    }
+
+    // ---------- Álbumes públicos: carpetas con título dentro de la galería ----------
+    // Las fotos y videos de un álbum son publicaciones normales de "galeria" con el campo "album". Aquí solo vive la carpeta.
+    match /albumesPublicos/{aid} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['titulo', 'descripcion', 'uid', 'fecha'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.titulo is string && request.resource.data.titulo.size() > 0 && request.resource.data.titulo.size() <= 60
+        && (!('descripcion' in request.resource.data) || (request.resource.data.descripcion is string && request.resource.data.descripcion.size() <= 200))
+        && request.resource.data.fecha == request.time
+        && limiteOk();                                   // mismo ritmo anti-spam que las subidas
+      // Editar (solo título y descripción): su creador o el admin.
+      allow update: if request.auth != null && (resource.data.uid == request.auth.uid || esAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['titulo', 'descripcion'])
+        && request.resource.data.titulo is string && request.resource.data.titulo.size() > 0 && request.resource.data.titulo.size() <= 60
+        && (!('descripcion' in request.resource.data) || (request.resource.data.descripcion is string && request.resource.data.descripcion.size() <= 200));
+      allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || esAdmin());
     }
 
     // ---------- Novedades: todos leen, solo el admin escribe ----------

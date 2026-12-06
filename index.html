@@ -55,12 +55,26 @@
         <!-- Dos secciones: la galería pública y los álbumes privados (cifrados) -->
         <nav class="vistas" aria-label="Secciones" data-i18n-attr="aria-label">
             <button type="button" class="vista active" data-vista="publico" aria-pressed="true"><i class="fas fa-images"></i> <span data-i18n>Galería</span></button>
+            <button type="button" class="vista" data-vista="albumes" aria-pressed="false"><i class="fas fa-folder-open"></i> <span data-i18n>Álbumes públicos</span></button>
             <button type="button" class="vista" data-vista="privado" aria-pressed="false"><i class="fas fa-lock"></i> <span data-i18n>Álbumes privados</span></button>
             <button type="button" class="vista" data-vista="novedades" aria-pressed="false"><i class="fas fa-bullhorn"></i> <span data-i18n>Novedades</span></button>
         </nav>
 
         <div id="vista-publica">
-            <div class="toolbar"><h2 data-i18n>Galería</h2></div>
+            <div class="toolbar" id="galeria-toolbar"><h2 data-i18n>Galería</h2></div>
+
+            <!-- Encabezado que aparece SOLO al abrir un álbum público (la galería de abajo pasa a mostrar solo sus fotos) -->
+            <div id="ap-banner" class="ap-banner" hidden>
+                <button type="button" id="ap-volver" class="btn-cancel"><i class="fas fa-arrow-left"></i> <span data-i18n>Volver a los álbumes</span></button>
+                <h2 id="ap-titulo"></h2>
+                <p id="ap-desc" class="ap-desc" hidden></p>
+                <p id="ap-nota" class="priv-nota" hidden data-i18n>Solo quien creó el álbum puede añadir fotos y videos.</p>
+                <div class="ap-acciones">
+                    <button type="button" id="ap-compartir" class="btn-cancel"><i class="fas fa-share-nodes"></i> <span data-i18n>Compartir</span></button>
+                    <button type="button" id="ap-editar" class="btn-cancel" hidden><i class="fas fa-pen"></i> <span data-i18n>Editar álbum</span></button>
+                    <button type="button" id="ap-eliminar" class="btn-cancel danger" hidden><i class="fas fa-trash"></i> <span data-i18n>Eliminar álbum</span></button>
+                </div>
+            </div>
 
             <div class="controles">
                 <input type="search" id="buscador" class="buscador" placeholder="Busca un recuerdo por su título…" aria-label="Buscar por título" data-i18n-attr="placeholder,aria-label">
@@ -96,6 +110,15 @@
 
             <p id="empty-state" class="empty" style="display:none;">🐣 Aún no hay nada. Sé el primero.</p>
         </div>
+
+        <!-- ÁLBUMES PÚBLICOS: la lista de carpetas (al abrir una, se muestra la galería filtrada) -->
+        <section id="vista-albumes" hidden aria-label="Álbumes públicos" data-i18n-attr="aria-label">
+            <div class="toolbar"><h2 data-i18n>Álbumes públicos</h2></div>
+            <p class="priv-intro" data-i18n>Colecciones con título, como «Mis vacaciones». Cualquiera puede crear un álbum y subirle fotos y videos para todos.</p>
+            <div class="priv-acciones"><button type="button" id="ap-crear" class="btn-add"><i class="fas fa-plus"></i> <span data-i18n>Crear álbum</span></button></div>
+            <div id="ap-lista" class="ap-lista"></div>
+            <p id="ap-vacio" class="empty" hidden data-i18n>Aún no hay álbumes públicos. ¡Crea el primero!</p>
+        </section>
 
         <!-- ÁLBUMES PRIVADOS: todo lo que se sube aquí se cifra en el navegador antes de salir -->
         <section id="vista-privada" hidden aria-label="Álbumes privados" data-i18n-attr="aria-label">
@@ -212,6 +235,20 @@
                 <button id="confirm-modal-cancel" class="btn-cancel" data-i18n>Cancelar</button>
                 <button id="confirm-modal-ok" class="btn-danger">Eliminar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- ÁLBUM PÚBLICO: crear o editar -->
+    <div id="ap-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ap-modal-titulo">
+        <div class="modal-box">
+            <button type="button" class="modal-close" id="ap-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+            <h3 id="ap-modal-titulo">Nuevo álbum público</h3>
+            <form id="ap-form" autocomplete="off">
+                <div class="field"><label for="ap-input-titulo" data-i18n>Título del álbum</label><input type="text" id="ap-input-titulo" maxlength="60" required placeholder="Ej: Mis vacaciones" data-i18n-attr="placeholder"></div>
+                <div class="field"><label for="ap-input-desc" data-i18n>Descripción (opcional)</label><textarea id="ap-input-desc" maxlength="200" rows="3"></textarea></div>
+                <p id="ap-error" class="form-error" role="alert" hidden></p>
+                <button type="submit" class="btn-submit" id="ap-guardar">Crear álbum</button>
+            </form>
         </div>
     </div>
 

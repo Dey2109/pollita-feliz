@@ -20,6 +20,10 @@ const cod = (e) => (e?.code ? ` (${e.code})` : '');
 // localStorage puede lanzar error (modo privado, almacenamiento lleno): este envoltorio evita que eso rompa la página.
 const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento: seguimos */ } } };
 const novState = { lista: [], editando: null }; // novedades (se declara arriba porque actualizarUIAdmin puede ejecutarse pronto)
+const albumesPub = { lista: [], listo: false }; // álbumes públicos (se declara arriba por la misma razón)
+let albumActivoId = null;                          // el álbum público que se está viendo (null = la galería general)
+let ctxAlbumActual = '';                           // para saber cuándo hay que limpiar búsqueda y filtros (al entrar o salir de un álbum)
+let apEditando = null;                             // null = creando un álbum; si no, el álbum que se está editando
 let comentActual = null;                          // { id, titulo, duenoPost, items, unsub } de la publicación cuyos comentarios están abiertos
 // "Nuevo": lo que otras personas publicaron desde tu última visita. La fecha se guarda en ESTE navegador.
 // 0 = primera visita: no se marca nada como nuevo (si no, absolutamente todo lo sería).
@@ -142,7 +146,7 @@ function actualizarUIAdmin() {
     b.setAttribute('aria-label', b.title); // los lectores de pantalla no leen el ícono, leen esto
     // La papelera solo existe para el admin; si sales del modo admin con ella abierta, volvemos a "Todo".
     const chip = $('filtro-papelera'); if (chip) chip.hidden = !esAdmin();
-    $('form-nov').hidden = !esAdmin(); pintarNovedades(); refrescarComentarios(); // el formulario de novedades, sus botones y los de borrar comentarios dependen de quién eres
+    $('form-nov').hidden = !esAdmin(); pintarNovedades(); refrescarComentarios(); actualizarBannerAlbum(); pintarAlbumesPub(); // lo que puedes hacer en novedades, comentarios y álbumes depende de quién eres
     if (!esAdmin() && estado.filtro === 'papelera') { estado.filtro = 'todo'; marcarFiltro(); }
 }
 
@@ -170,7 +174,7 @@ onSnapshot(q, (snap) => {
     $('loading-skeleton').style.display = 'none';
     estado.items = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     // Ya NO reiniciamos a la página 1: si alguien sube algo mientras miras la 3, te quedas en la 3.
-    mostrarPagina();
+    mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
     if (!estado.listo) { estado.listo = true; irAPublicacion(); } // si entraron por un enlace #p/<id>, vamos a esa publicación
 }, (err) => {
     console.error(err);
@@ -192,7 +196,7 @@ function mostrarPagina() {
     // Primero filtramos (tipo + texto) y DESPUÉS paginamos, para que las páginas cuenten solo lo visible.
     const texto = estado.busqueda.toLowerCase();
     // "borrado" = soft delete: el documento sigue en Firestore pero está en la papelera (solo la ve el admin).
-    const base = estado.items.filter((i) => estado.filtro === 'papelera' ? i.borrado === true : !i.borrado);
+    const base = estado.items.filter((i) => estado.filtro === 'papelera' ? i.borrado === true : (!i.borrado && perteneceAVista(i))); // la papelera (admin) ve todo; lo demás depende de si estás en un álbum
     estado.visibles = base.filter((i) => {
         const esImg = detectarTipo(i.url, i.tipo) === 'imagen';
         const okTipo = ['todo', 'papelera'].includes(estado.filtro) || (estado.filtro === 'imagen') === esImg;
@@ -449,6 +453,9 @@ const leerHash = () => (location.hash.match(/^#p\/([\w-]+)$/) || [])[1] || null;
 function irAPublicacion(id = leerHash()) {
     const item = id && estado.items.find((i) => i.id === id && !i.borrado);
     if (!item) return;
+    if (item.album && !albumesPub.listo) return; // todavía no sabemos si su álbum existe: se reintenta cuando lleguen los álbumes
+    if (item.album && albumExiste(item.album)) { if (albumActivoId !== item.album || estado.vista !== 'albumes') { albumActivoId = item.album; cambiarVista('albumes', true); } } // la publicación está en un álbum: se abre ese álbum
+    else if (albumActivoId || estado.vista !== 'publico') cambiarVista('publico');
     estado.filtro = 'todo'; estado.busqueda = ''; $('buscador').value = ''; marcarFiltro();
     mostrarPagina(); // primero para calcular "visibles", luego saltamos a la página que contiene la publicación
     estado.pagina = Math.floor(estado.visibles.findIndex((i) => i.id === id) / ITEMS_POR_PAGINA) + 1;
@@ -861,7 +868,7 @@ async function subirJob(job) {
         batch.set(doc(collection(db, 'galeria')), {
             titulo: n > 1 ? `${estado.titulo} (${job.indice + 1})` : estado.titulo, url, tipo,
             uid: estado.user.uid, fecha: serverTimestamp(), likedBy: [],
-            ...(thumb ? { thumb } : {}), ...(job.hash ? { hash: job.hash } : {}), ...(job.tomada ? { tomada: job.tomada } : {})
+            ...(thumb ? { thumb } : {}), ...(job.hash ? { hash: job.hash } : {}), ...(job.tomada ? { tomada: job.tomada } : {}), ...(job.album ? { album: job.album } : {})
         });
         batch.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() });
         await batch.commit();
@@ -911,7 +918,7 @@ $('form-subida').addEventListener('submit', async (e) => {
             if (pesado) return mostrarToast(tx('"{nombre}" pesa más de 19MB (el máximo en álbumes privados)', { nombre: pesado.name }), 'warning');
             origenes = files.map((file) => ({ file }));
         }
-        estado.cola = origenes.map((o, i) => crearJob({ ...o, destino: estado.destino }, i)); // cada trabajo recuerda su destino, aunque luego cambies de pantalla
+        estado.cola = origenes.map((o, i) => crearJob({ ...o, destino: estado.destino, album: estado.destino ? null : (estado.albumSubida?.id ?? null) }, i)); // cada trabajo recuerda su destino, aunque luego cambies de pantalla
         estado.cola.forEach(pintarFila);
         $('previas').hidden = true; // ya están en la cola: no mostrarlos dos veces
     } else {                     // ya había cola: el botón funciona como "Reintentar fallidos"
@@ -938,7 +945,7 @@ function cambiarTab(tipo) {
 }
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => cambiarTab(b.dataset.tipo)));
 
-$('btn-abrir-modal').addEventListener('click', () => abrirSubida());
+$('btn-abrir-modal').addEventListener('click', () => abrirSubida(null, albumPubParaSubir())); // dentro de un álbum tuyo, sube a ese álbum
 $('btn-cerrar-modal').addEventListener('click', () => $('modal-subida').classList.remove('active'));
 $('modal-subida').addEventListener('click', (e) => { if (e.target === $('modal-subida')) $('modal-subida').classList.remove('active'); });
 
@@ -993,12 +1000,14 @@ function recibirArchivos(lista) {
     // Dentro de los álbumes privados, soltar o pegar archivos los manda al álbum abierto (o avisa si no hay uno desbloqueado).
     const destino = estado.vista === 'privado' ? destinoActual() : null;
     if (estado.vista === 'privado' && !destino) { mostrarToast('Abre un álbum tuyo para subir archivos', 'warning'); return true; }
+    const album = destino ? null : albumPubParaSubir();
+    if (estado.vista === 'albumes' && albumActivoId && !album) { mostrarToast('Solo quien creó el álbum puede añadir fotos y videos.', 'warning'); return true; }
     cambiarTab('archivo');
     const dt = new DataTransfer(); // un <input type="file"> solo acepta archivos a través de un DataTransfer
     files.forEach((f) => dt.items.add(f));
     $('video-archivo').files = dt.files;
     $('video-archivo').dispatchEvent(new Event('change')); // para que se actualice el texto "N archivos"
-    abrirSubida(destino);
+    abrirSubida(destino, album);
     $('video-titulo').focus();
     return true;
 }
@@ -1112,19 +1121,26 @@ const guardarAlbumes = (l) => ls.set('pf_albumes', JSON.stringify(l));
 const recordarAlbum = (a) => guardarAlbumes([a, ...leerAlbumes().filter((x) => x.id !== a.id)]);
 
 if (!ALBUMES_PRIVADOS) document.querySelector('.vistas').hidden = true;
-function cambiarVista(v) {
+function cambiarVista(v, conservarAlbum = false) {
     if (v !== 'privado') bloquearAlbum(); // salir de la sección privada bloquea el álbum abierto
+    if (!conservarAlbum) { albumActivoId = null; if (/^#a\//.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); } // al cambiar de pestaña se sale del álbum
     estado.vista = v;
-    $('vista-publica').hidden = v !== 'publico'; $('vista-privada').hidden = v !== 'privado'; $('vista-novedades').hidden = v !== 'novedades';
+    const enAlbum = v === 'albumes' && !!albumActivoId; // "Álbumes públicos" muestra la lista; con un álbum abierto muestra la galería filtrada
+    $('vista-publica').hidden = !(v === 'publico' || enAlbum); $('vista-albumes').hidden = !(v === 'albumes' && !enAlbum);
+    $('vista-privada').hidden = v !== 'privado'; $('vista-novedades').hidden = v !== 'novedades';
     document.querySelectorAll('.vista').forEach((b) => { const on = b.dataset.vista === v; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
     if (v === 'privado') pintarAlbumes();
     if (v === 'novedades') marcarNovedadesVistas();
+    // Solo cuando se entra o se sale de un álbum la galería empieza limpia (sin la búsqueda ni el filtro del contexto anterior).
+    const ctx = enAlbum ? albumActivoId : '';
+    if (ctx !== ctxAlbumActual) { ctxAlbumActual = ctx; estado.busqueda = ''; $('buscador').value = ''; estado.filtro = 'todo'; marcarFiltro(); estado.pagina = 1; }
+    mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
 }
 document.querySelectorAll('.vista').forEach((b) => b.addEventListener('click', () => cambiarVista(b.dataset.vista)));
 
 // Abre el modal de subida en uno de dos modos: público (por defecto) o hacia un álbum privado (destino = { id, mk, nombre }).
-function abrirSubida(destino = null) {
-    estado.destino = destino;
+function abrirSubida(destino = null, album = null) {
+    estado.destino = destino; estado.albumSubida = destino ? null : album; // album = { id, titulo } de un álbum PÚBLICO (nunca junto con uno privado)
     const priv = !!destino;
     $('subida-titulo').textContent = tituloSubida();
     $('priv-aviso-subida').hidden = !priv;
@@ -1385,7 +1401,7 @@ $('visor-prev').addEventListener('click', () => moverVisor(-1));
 $('visor-next').addEventListener('click', () => moverVisor(1));
 document.addEventListener('keydown', (e) => { if ($('visor-priv').classList.contains('active')) { if (e.key === 'ArrowRight') moverVisor(1); if (e.key === 'ArrowLeft') moverVisor(-1); } });
 function cerrarPrivTop() { // Escape cierra el modal de álbumes que esté arriba
-    for (const id of ['visor-priv', 'coment-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
+    for (const id of ['visor-priv', 'coment-modal', 'ap-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
         if ($(id).classList.contains('active')) { if (id === 'visor-priv') cerrarVisor(); else if (id === 'coment-modal') cerrarComentarios(); else $(id).classList.remove('active'); return true; }
     }
     return false;
@@ -1563,10 +1579,134 @@ $('form-coment').addEventListener('submit', async (e) => {
 });
 
 // =====================================================================
+// ÁLBUMES PÚBLICOS: carpetas con título dentro de la galería pública ("Mis vacaciones").
+// Cualquiera puede crear uno y subirle fotos y videos; solo su creador (o el admin) puede añadirle, editarlo o borrarlo.
+// Las fotos de un álbum son publicaciones normales de "galeria" con un campo extra "album": por eso conservan reacciones, comentarios,
+// papelera, lightbox y enlaces sin escribir nada de eso otra vez. Ver un álbum = la misma galería, filtrada.
+// (Son "function" y no "const" a propósito: algunas se llaman muy pronto, antes de que el resto del archivo termine de ejecutarse.)
+// =====================================================================
+function albumPorId(id) { return albumesPub.lista.find((a) => a.id === id); }
+function albumExiste(id) { return !!albumPorId(id); }
+function puedeEditarAlbum(a) { return !!a && !!estado.user && (a.uid === estado.user.uid || esAdmin()); } // las reglas lo vuelven a comprobar en el servidor
+function albumPubParaSubir() { const a = albumActivoId && albumPorId(albumActivoId); return puedeEditarAlbum(a) ? { id: a.id, titulo: a.titulo } : null; }
+// ¿Se muestra esta publicación en la vista actual? Dentro de un álbum: solo las suyas. En la galería general: las que NO están en un álbum.
+// Si su álbum ya no existe, vuelven a la general. Mientras los álbumes no han cargado, las de álbum se esconden (así no parpadean en la general).
+function perteneceAVista(i) {
+    if (albumActivoId) return i.album === albumActivoId;
+    return !(i.album && (!albumesPub.listo || albumExiste(i.album)));
+}
+function resumenAlbum(a) {
+    const its = estado.items.filter((i) => i.album === a.id && !i.borrado);
+    return { n: its.length, portada: its.find((i) => i.thumb) || its.find((i) => detectarTipo(i.url, i.tipo) === 'imagen') || null };
+}
+onSnapshot(query(collection(db, 'albumesPublicos'), orderBy('fecha', 'desc')), (snap) => {
+    albumesPub.lista = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    const primera = !albumesPub.listo; albumesPub.listo = true;
+    if (albumActivoId && !albumExiste(albumActivoId)) { // lo borraron mientras lo mirabas
+        albumActivoId = null; if (estado.vista === 'albumes') { cambiarVista('albumes'); mostrarToast('Este álbum ya no existe', 'warning'); }
+    }
+    mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
+    if (primera) { irAPublicacion(); abrirAlbumPorHash(); } // si entraron por un enlace #p/<id> o #a/<id>, ahora ya sabemos adónde ir
+}, (err) => { console.error(err); albumesPub.listo = true; mostrarPagina(); mostrarToast('Error al cargar los álbumes', 'error'); });
+
+function pintarAlbumesPub() {
+    $('ap-vacio').hidden = albumesPub.lista.length > 0;
+    $('ap-lista').replaceChildren(...albumesPub.lista.map((a) => {
+        const { n, portada } = resumenAlbum(a);
+        const im = el('img', { alt: '', loading: 'lazy' });
+        if (portada) resolverMedia(portada.thumb || portada.url).then((u) => { im.src = u; }).catch(() => {});
+        return el('button', { type: 'button', class: 'ap-card', 'data-id': a.id, 'aria-label': tx('Abrir álbum «{titulo}»', { titulo: a.titulo }), onclick: () => abrirAlbumPub(a.id) },
+            el('div', { class: 'ap-portada' }, portada ? im : icono('far fa-images')),
+            el('div', { class: 'ap-info' },
+                el('strong', { text: a.titulo }), // el título lo escribió un usuario: solo textContent
+                el('span', { class: 'ap-meta', text: n === 0 ? tx('Álbum vacío') : n === 1 ? tx('1 elemento') : tx('{n} elementos', { n }) }),
+                el('span', { class: 'ap-meta', text: fmtFecha(a.fecha?.toMillis?.() ?? Date.now()) }),
+                estado.user && a.uid === estado.user.uid ? el('span', { class: 'ap-meta ap-tuyo', text: tx('Tuyo') }) : null));
+    }));
+}
+function actualizarBannerAlbum() {
+    const a = albumActivoId ? albumPorId(albumActivoId) : null, en = !!a && estado.vista === 'albumes', puede = puedeEditarAlbum(a);
+    $('ap-banner').hidden = !en; $('galeria-toolbar').hidden = en;
+    $('btn-abrir-modal').hidden = en && !puede; // en un álbum ajeno no hay botón de subir
+    if (!en) return;
+    $('ap-titulo').textContent = a.titulo; $('ap-desc').textContent = a.descripcion || ''; $('ap-desc').hidden = !a.descripcion;
+    $('ap-nota').hidden = puede; $('ap-editar').hidden = !puede; $('ap-eliminar').hidden = !puede;
+}
+function abrirAlbumPub(id, escribirHash = true) {
+    albumActivoId = id; cambiarVista('albumes', true);
+    if (escribirHash) history.replaceState(null, '', `#a/${id}`); // la dirección apunta al álbum: se puede compartir
+    document.documentElement.scrollTop = 0;
+}
+const leerHashAlbum = () => (location.hash.match(/^#a\/([\w-]+)$/) || [])[1] || null;
+function abrirAlbumPorHash() { const id = leerHashAlbum(); if (id && albumExiste(id) && albumActivoId !== id) abrirAlbumPub(id, false); }
+window.addEventListener('hashchange', () => abrirAlbumPorHash());
+$('ap-volver').addEventListener('click', () => cambiarVista('albumes'));
+async function compartirAlbum(a) {
+    const link = `${location.origin}${location.pathname}#a/${a.id}`;
+    if (navigator.share) {
+        try { await navigator.share({ title: a.titulo, text: tx('Álbum «{titulo}» en Pollita Feliz', { titulo: a.titulo }), url: link }); return; }
+        catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(link); mostrarToast('Enlace copiado', 'success'); }
+    catch { window.prompt(tx('Copia este enlace:'), link); }
+}
+$('ap-compartir').addEventListener('click', () => { const a = albumPorId(albumActivoId); if (a) compartirAlbum(a); });
+
+// ---- Crear / editar ----
+function pintarModalAP() { $('ap-modal-titulo').textContent = tx(apEditando ? 'Editar álbum' : 'Nuevo álbum público'); $('ap-guardar').textContent = tx(apEditando ? 'Guardar cambios' : 'Crear álbum'); }
+function abrirModalAP(a = null) {
+    apEditando = a; $('ap-input-titulo').value = a?.titulo || ''; $('ap-input-desc').value = a?.descripcion || ''; $('ap-error').hidden = true;
+    pintarModalAP(); $('ap-modal').classList.add('active'); $('ap-input-titulo').focus();
+}
+$('ap-crear').addEventListener('click', () => abrirModalAP());
+$('ap-editar').addEventListener('click', () => { const a = albumPorId(albumActivoId); if (a) abrirModalAP(a); });
+$('ap-cerrar').addEventListener('click', () => $('ap-modal').classList.remove('active'));
+$('ap-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = (m) => { $('ap-error').textContent = tx(m); $('ap-error').dataset.clave = m; $('ap-error').hidden = false; };
+    if (!estado.user) return err('Aún no hay sesión. Recarga la página.');
+    const titulo = $('ap-input-titulo').value.trim(), descripcion = $('ap-input-desc').value.trim();
+    if (!titulo) return err('Escribe un título para el álbum');
+    $('ap-error').hidden = true; $('ap-guardar').disabled = true;
+    try {
+        if (apEditando) {
+            if (!puedeEditarAlbum(apEditando)) return err('No tienes permiso para editar esto');
+            await updateDoc(doc(db, 'albumesPublicos', apEditando.id), { titulo, descripcion: descripcion || deleteField() }); // sin descripción: se borra el campo
+            mostrarToast('Álbum actualizado', 'success'); $('ap-modal').classList.remove('active');
+        } else {
+            await esperar(Math.max(0, ultimaPublicacion + 3500 - Date.now())); // respeta el cooldown de las reglas
+            const b = writeBatch(db), ref = doc(collection(db, 'albumesPublicos'));
+            b.set(ref, { titulo, ...(descripcion ? { descripcion } : {}), uid: estado.user.uid, fecha: serverTimestamp() });
+            b.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() });
+            await b.commit(); ultimaPublicacion = Date.now();
+            mostrarToast('Álbum creado', 'success'); $('ap-modal').classList.remove('active');
+            abrirAlbumPub(ref.id); // se abre vacío, listo para subirle cosas
+        }
+    } catch (e2) { console.error(e2); err(tx('No se pudo guardar el álbum') + cod(e2)); }
+    finally { $('ap-guardar').disabled = false; }
+});
+
+// ---- Eliminar: el álbum desaparece y sus archivos van a la PAPELERA (el admin puede restaurarlos; si el álbum ya no existe, vuelven a la galería general) ----
+async function eliminarAlbumPub(a) {
+    if (!a) return;
+    const its = estado.items.filter((i) => i.album === a.id && !i.borrado);
+    const msg = its.length ? tx('Se borrarán el álbum «{titulo}» y sus {n} archivos (irán a la papelera).', { titulo: a.titulo, n: its.length }) : tx('Se borrará el álbum «{titulo}».', { titulo: a.titulo });
+    if (!(await confirmar('Eliminar álbum', msg))) return;
+    try {
+        for (let i = 0; i < its.length; i += 400) { // Firestore admite hasta 500 operaciones por lote
+            const b = writeBatch(db); its.slice(i, i + 400).forEach((it) => b.update(doc(db, 'galeria', it.id), { borrado: true })); await b.commit();
+        }
+        await deleteDoc(doc(db, 'albumesPublicos', a.id));
+        mostrarToast('Álbum eliminado', 'success'); cambiarVista('albumes');
+    } catch (e) { console.error(e); mostrarToast(tx('No se pudo eliminar el álbum') + cod(e), 'error'); }
+}
+$('ap-eliminar').addEventListener('click', () => eliminarAlbumPub(albumPorId(albumActivoId)));
+
+// =====================================================================
 // IDIOMAS (español / inglés). El diccionario vive en i18n.js: tx('texto en español') devuelve la traducción.
 // Lo que está en el HTML se traduce solo (data-i18n); lo que el JS escribe en pantalla se vuelve a dibujar aquí.
 // =====================================================================
-const tituloSubida = () => estado.destino ? tx('Subir a «{nombre}»', { nombre: estado.destino.nombre }) : tx('Subir al rollo');
+const tituloSubida = () => estado.destino ? tx('Subir a «{nombre}»', { nombre: estado.destino.nombre }) : estado.albumSubida ? tx('Subir a «{nombre}»', { nombre: estado.albumSubida.titulo }) : tx('Subir al rollo');
 function aplicarIdioma(l, guardar = true) {
     setIdioma(l, guardar);
     traducirDocumento();
@@ -1577,12 +1717,12 @@ function aplicarIdioma(l, guardar = true) {
     aplicarTema(document.documentElement.dataset.tema || 'oscuro', false);
     actualizarUIAdmin(); actualizarBoton(); renderPrevias(); mostrarPagina(); pintarAlbumes(); etiquetaMetodo();
     $('subida-titulo').textContent = tituloSubida();
-    pintarFormNov(); pintarNovedades(); actualizarPuntoNovedades(); refrescarComentarios(); // novedades y comentarios se redibujan en el idioma nuevo
+    pintarFormNov(); pintarNovedades(); actualizarPuntoNovedades(); refrescarComentarios(); pintarAlbumesPub(); actualizarBannerAlbum(); pintarModalAP(); // novedades, comentarios y álbumes se redibujan en el idioma nuevo
     estado.cola.forEach((j) => { j.estadoBotones = null; pintarFila(j); });
     if (estado.privado) pintarGridPrivado();
     if (!$('album-crear').disabled) $('album-crear').textContent = tx('Crear álbum');        // botones con texto fijo en el HTML que el JS solo cambia al enviar
     if (!$('desbloqueo-ok').disabled) $('desbloqueo-ok').textContent = tx('Desbloquear');
-    for (const id of ['album-error', 'codigo-error', 'desbloqueo-error', 'nov-error', 'coment-error']) { const e = $(id); if (!e.hidden && e.dataset.clave) e.textContent = tx(e.dataset.clave); } // un mensaje ya mostrado se traduce también
+    for (const id of ['album-error', 'codigo-error', 'desbloqueo-error', 'nov-error', 'coment-error', 'ap-error']) { const e = $(id); if (!e.hidden && e.dataset.clave) e.textContent = tx(e.dataset.clave); } // un mensaje ya mostrado se traduce también
     if ($('lightbox').classList.contains('active')) pintarLightbox();
     if (albumPorAbrir) { // la ventana de desbloqueo (abierta o no) se redibuja, conservando lo que ya escribiste y el error mostrado
         const v = $('desbloqueo-input').value, oculto = $('desbloqueo-error').hidden, clave = $('desbloqueo-error').dataset.clave;

@@ -495,3 +495,21 @@ kbd { display: inline-block; min-width: 24px; padding: 1px 7px; border: 1px soli
 #form-coment { display: grid; gap: 8px; }
 .coment-pie { display: flex; align-items: center; justify-content: space-between; font: .72rem var(--mono); color: var(--paper-dim); }
 @media (max-width: 560px) { .nov-fila { grid-template-columns: 1fr; } }
+
+/* =====================================================================
+   TANDA 10: álbumes públicos
+   ===================================================================== */
+.ap-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px; max-width: 1100px; margin: 24px auto 0; }
+.ap-card { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: none; color: inherit; text-align: left; cursor: pointer; transition: border-color .2s, transform .2s; }
+.ap-card:hover, .ap-card:focus-visible { border-color: var(--safelight); transform: translateY(-2px); }
+.ap-portada { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; overflow: hidden; background: rgba(128, 128, 128, .12); color: var(--paper-dim); font-size: 2rem; }
+.ap-portada img { width: 100%; height: 100%; object-fit: cover; }
+.ap-info { display: grid; gap: 4px; padding: 12px 14px; }
+.ap-info strong { overflow-wrap: anywhere; font-size: 1rem; }
+.ap-meta { color: var(--paper-dim); font: .72rem var(--mono); }
+.ap-tuyo { color: var(--safelight); }
+.ap-banner { max-width: 900px; margin: 0 auto 22px; text-align: left; }
+.ap-banner h2 { margin: 14px 0 6px; overflow-wrap: anywhere; }
+.ap-desc { margin-bottom: 12px; white-space: pre-line; overflow-wrap: anywhere; color: var(--paper-dim); line-height: 1.6; }
+.ap-acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#ap-form textarea { width: 100%; padding: 10px 12px; background: transparent; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--paper); font: .9rem var(--sans); resize: vertical; line-height: 1.5; }
