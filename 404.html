@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fotograma perdido · Pollita Feliz</title>
     <meta name="theme-color" content="#121212">
-    <link rel="icon" href="https://dey2109.github.io/pollita-feliz/img/favicon.svg" type="image/svg+xml">
+    <link id="favicon" rel="icon" href="https://dey2109.github.io/pollita-feliz/img/favicon.svg" type="image/svg+xml">
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
     <!-- Todo el CSS va aquí adentro a propósito: esta página se muestra en CUALQUIER dirección inexistente
          (por ejemplo /pollita-feliz/a/b/c) y ahí las rutas relativas como "css/style.css" apuntarían a otro lado. -->
@@ -33,10 +33,15 @@
         <h1>4<em>0</em>4</h1>
         <div class="marco" aria-hidden="true"></div>
         <p class="lema">Este fotograma no se reveló: la página que buscas no existe o se movió de lugar.</p>
-        <a href="https://dey2109.github.io/pollita-feliz/">Volver a la galería</a>
+        <a id="btn-volver" href="https://dey2109.github.io/pollita-feliz/">Volver a la galería</a>
     </main>
     <div class="tira" aria-hidden="true"></div>
     <script>
+        // Ajustar rutas base según si está en GitHub Pages (/pollita-feliz/) o en Netlify (/)
+        var base = location.hostname === 'dey2109.github.io' ? '/pollita-feliz/' : '/';
+        document.getElementById('btn-volver').href = base;
+        document.getElementById('favicon').href = base + 'img/favicon.svg';
+
         // Idioma: el que se eligió en el sitio (pf_idioma) o, si no, el del navegador.
         (function () {
             var g = null; try { g = localStorage.getItem('pf_idioma'); } catch (e) { }
