@@ -24,6 +24,7 @@ const albumesPub = { lista: [], listo: false }; // álbumes públicos (se declar
 let albumActivoId = null;                          // el álbum público que se está viendo (null = la galería general)
 let ctxAlbumActual = '';                           // para saber cuándo hay que limpiar búsqueda y filtros (al entrar o salir de un álbum)
 let apEditando = null;                             // null = creando un álbum; si no, el álbum que se está editando
+const reportesAdmin = { lista: [], unsub: null, filtro: 'abiertos' }; // reportes (solo los carga el admin; se declara arriba por la misma razón)
 let comentActual = null;                          // { id, titulo, duenoPost, items, unsub } de la publicación cuyos comentarios están abiertos
 // "Nuevo": lo que otras personas publicaron desde tu última visita. La fecha se guarda en ESTE navegador.
 // 0 = primera visita: no se marca nada como nuevo (si no, absolutamente todo lo sería).
@@ -146,7 +147,7 @@ function actualizarUIAdmin() {
     b.setAttribute('aria-label', b.title); // los lectores de pantalla no leen el ícono, leen esto
     // La papelera solo existe para el admin; si sales del modo admin con ella abierta, volvemos a "Todo".
     const chip = $('filtro-papelera'); if (chip) chip.hidden = !esAdmin();
-    $('form-nov').hidden = !esAdmin(); pintarNovedades(); refrescarComentarios(); actualizarBannerAlbum(); pintarAlbumesPub(); // lo que puedes hacer en novedades, comentarios y álbumes depende de quién eres
+    $('form-nov').hidden = !esAdmin(); pintarNovedades(); refrescarComentarios(); actualizarBannerAlbum(); pintarAlbumesPub(); gestionarReportes(); // lo que puedes hacer en novedades, comentarios, álbumes y reportes depende de quién eres
     if (!esAdmin() && estado.filtro === 'papelera') { estado.filtro = 'todo'; marcarFiltro(); }
 }
 
@@ -320,9 +321,9 @@ function contarReacciones(item, uid) {
     for (const t of Object.values(porUid)) if (t in REACCIONES) porTipo[t] = (porTipo[t] || 0) + 1;
     return { porTipo, total: Object.values(porTipo).reduce((a, b) => a + b, 0), mia: porUid[uid] in REACCIONES ? porUid[uid] : null };
 }
-async function reaccionar(item, tipo) {
+async function reaccionar(item, tipo, col = 'galeria') { // col = en qué colección vive lo que se reacciona ('galeria' o 'novedades')
     if (!estado.user) return;
-    const uid = estado.user.uid, ref = doc(db, 'galeria', item.id);
+    const uid = estado.user.uid, ref = doc(db, col, item.id);
     const { mia } = contarReacciones(item, uid);
     const likeViejo = (item.likedBy || []).includes(uid);
     try {
@@ -337,7 +338,7 @@ const alternarLike = (item) => reaccionar(item, 'corazon'); // atajo F del light
 // Cierra la paleta abierta con pulsación larga cuando tocas fuera de ella.
 document.addEventListener('click', (e) => document.querySelectorAll('.reac.abierto').forEach((r) => { if (!r.contains(e.target)) r.classList.remove('abierto'); }));
 
-function crearReacciones(item) {
+function crearReacciones(item, col = 'galeria') {
     const { porTipo, total, mia } = contarReacciones(item, estado.user?.uid);
     const top = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => REACCIONES[t].emoji).join('');
     const cont = el('div', { class: 'reac' });
@@ -347,7 +348,7 @@ function crearReacciones(item) {
         mia ? el('span', { class: 'reac-mia', text: REACCIONES[mia].emoji }) : icono('far fa-heart'),
         top ? el('span', { class: 'reac-resumen', text: top }) : null, el('span', { text: String(total) }));
     let timer = null, largo = false;
-    btn.addEventListener('click', (e) => { if (largo) { largo = false; e.preventDefault(); return; } reaccionar(item, mia && mia !== 'corazon' ? mia : 'corazon'); });
+    btn.addEventListener('click', (e) => { if (largo) { largo = false; e.preventDefault(); return; } reaccionar(item, mia && mia !== 'corazon' ? mia : 'corazon', col); });
     // En celular no existe "hover": una pulsación larga abre la paleta.
     btn.addEventListener('touchstart', () => { largo = false; timer = setTimeout(() => { largo = true; cont.classList.add('abierto'); }, 450); }, { passive: true });
     ['touchend', 'touchmove', 'touchcancel'].forEach((t) => btn.addEventListener(t, () => clearTimeout(timer), { passive: true }));
@@ -355,7 +356,7 @@ function crearReacciones(item) {
     // La paleta se muestra con CSS al pasar el mouse o al enfocar con teclado (:hover / :focus-within): sin JS extra y accesible.
     const paleta = el('div', { class: 'reac-paleta', role: 'group', 'aria-label': tx('Elige una reacción') },
         el('div', { class: 'reac-caja' }, ...Object.entries(REACCIONES).map(([tp, r]) =>
-            el('button', { type: 'button', class: 'reac-op', title: tx(r.texto), 'aria-label': tx(r.texto), 'aria-pressed': String(mia === tp), text: r.emoji, onclick: () => reaccionar(item, tp) }))));
+            el('button', { type: 'button', class: 'reac-op', title: tx(r.texto), 'aria-label': tx(r.texto), 'aria-pressed': String(mia === tp), text: r.emoji, onclick: () => reaccionar(item, tp, col) }))));
     cont.append(btn, paleta);
     return cont;
 }
@@ -391,7 +392,8 @@ function crearTarjeta(item) {
         acciones.append(
             btnAccion('download', 'Descargar', 'fas fa-download', (e) => descargar(e, item, tipo)),
             btnAccion('share', 'Compartir', 'fas fa-share-nodes', () => compartir(item)),
-            btnAccion('comment', 'Comentarios', 'far fa-comment', () => abrirComentarios(item)));
+            btnAccion('comment', 'Comentarios', 'far fa-comment', () => abrirComentarios(item)),
+            ...(estado.user && item.uid === estado.user.uid ? [] : [btnAccion('report', 'Reportar', 'far fa-flag', () => abrirReporte({ tipo: 'publicacion', objetoId: item.id, titulo: item.titulo }))])); // no se reporta lo propio
         // Para videos de otras webs: abrir el original (por si esa web bloquea el reproductor incrustado).
         if (!['imagen', 'video'].includes(tipo)) {
             acciones.append(el('a', { class: 'card-btn', title: tx('Abrir original'), 'aria-label': tx('Abrir original'), href: urlMedia(item.url), target: '_blank', rel: 'noopener noreferrer' }, icono('fas fa-external-link-alt')));
@@ -1127,10 +1129,11 @@ function cambiarVista(v, conservarAlbum = false) {
     estado.vista = v;
     const enAlbum = v === 'albumes' && !!albumActivoId; // "Álbumes públicos" muestra la lista; con un álbum abierto muestra la galería filtrada
     $('vista-publica').hidden = !(v === 'publico' || enAlbum); $('vista-albumes').hidden = !(v === 'albumes' && !enAlbum);
-    $('vista-privada').hidden = v !== 'privado'; $('vista-novedades').hidden = v !== 'novedades';
+    $('vista-privada').hidden = v !== 'privado'; $('vista-novedades').hidden = v !== 'novedades'; $('vista-reportes').hidden = v !== 'reportes';
     document.querySelectorAll('.vista').forEach((b) => { const on = b.dataset.vista === v; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
     if (v === 'privado') pintarAlbumes();
     if (v === 'novedades') marcarNovedadesVistas();
+    if (v === 'reportes') pintarReportes();
     // Solo cuando se entra o se sale de un álbum la galería empieza limpia (sin la búsqueda ni el filtro del contexto anterior).
     const ctx = enAlbum ? albumActivoId : '';
     if (ctx !== ctxAlbumActual) { ctxAlbumActual = ctx; estado.busqueda = ''; $('buscador').value = ''; estado.filtro = 'todo'; marcarFiltro(); estado.pagina = 1; }
@@ -1401,7 +1404,7 @@ $('visor-prev').addEventListener('click', () => moverVisor(-1));
 $('visor-next').addEventListener('click', () => moverVisor(1));
 document.addEventListener('keydown', (e) => { if ($('visor-priv').classList.contains('active')) { if (e.key === 'ArrowRight') moverVisor(1); if (e.key === 'ArrowLeft') moverVisor(-1); } });
 function cerrarPrivTop() { // Escape cierra el modal de álbumes que esté arriba
-    for (const id of ['visor-priv', 'coment-modal', 'ap-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
+    for (const id of ['reporte-modal', 'visor-priv', 'coment-modal', 'ap-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
         if ($(id).classList.contains('active')) { if (id === 'visor-priv') cerrarVisor(); else if (id === 'coment-modal') cerrarComentarios(); else $(id).classList.remove('active'); return true; }
     }
     return false;
@@ -1466,7 +1469,10 @@ function pintarNovedades() {
             el('time', { class: 'nov-fecha', text: fmtFecha(msNovedad(n)) })),
         el('h3', { class: 'nov-titulo', text: n.titulo }),
         el('p', { class: 'nov-texto', text: n.texto }),
-        esAdmin() ? el('div', { class: 'nov-acciones' }, btnCola('Editar novedad', icono('fas fa-pen'), () => editarNovedad(n)), btnCola('Eliminar novedad', icono('fas fa-trash'), () => eliminarNovedad(n))) : null)));
+        el('div', { class: 'nov-pie' },
+            crearReacciones(n, 'novedades'), // las mismas reacciones con emoji que la galería
+            el('button', { type: 'button', class: 'nov-coment-btn', onclick: () => abrirComentarios({ id: n.id, titulo: n.titulo, uid: null }, 'novedades') }, icono('far fa-comment'), el('span', { text: tx('Comentarios') })),
+            esAdmin() ? el('div', { class: 'nov-acciones' }, btnCola('Editar novedad', icono('fas fa-pen'), () => editarNovedad(n)), btnCola('Eliminar novedad', icono('fas fa-trash'), () => eliminarNovedad(n))) : null))));
 }
 function pintarFormNov() { // el título y el botón cambian según estés creando o editando
     const ed = !!novState.editando;
@@ -1523,13 +1529,13 @@ function marcarNovedadesVistas() { ls.set('pf_nov_visto', String(Math.max(0, ...
 // =====================================================================
 const MAX_COMENT = 280;
 const fmtFechaHora = (ms) => new Intl.DateTimeFormat(localeActual(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(ms);
-function abrirComentarios(item) {
+function abrirComentarios(item, col = 'galeria') { // col: 'galeria' (publicaciones) o 'novedades'
     cerrarComentarios(); // si había otra publicación abierta, se deja de escuchar
-    comentActual = { id: item.id, titulo: item.titulo, duenoPost: item.uid, items: [], unsub: null };
+    comentActual = { id: item.id, col, titulo: item.titulo, duenoPost: item.uid ?? null, items: [], unsub: null }; // una novedad no tiene "dueño": solo el autor del comentario y el admin pueden borrar
     $('coment-post').textContent = item.titulo; // el título lo escribió un usuario: solo textContent
     $('coment-alias').value = ls.get('pf_alias') || ''; $('coment-texto').value = ''; $('coment-error').hidden = true; actualizarContador();
     $('coment-modal').classList.add('active'); $('coment-texto').focus();
-    comentActual.unsub = onSnapshot(query(collection(db, 'galeria', item.id, 'comentarios'), orderBy('fecha', 'asc')), (snap) => {
+    comentActual.unsub = onSnapshot(query(collection(db, col, item.id, 'comentarios'), orderBy('fecha', 'asc')), (snap) => {
         if (comentActual?.id !== item.id) return; // por si llega tarde, cuando ya abriste otra publicación
         comentActual.items = snap.docs.map((d) => ({ id: d.id, ...d.data() })); refrescarComentarios();
     }, (err) => { console.error(err); mostrarToast('No se pudieron cargar los comentarios', 'error'); });
@@ -1545,6 +1551,7 @@ function refrescarComentarios() {
             el('div', { class: 'coment-cab' },
                 el('strong', { text: m.alias || tx('Anónimo') }), mio ? el('span', { text: tx('(tú)') }) : null,
                 el('time', { text: fmtFechaHora(m.fecha?.toMillis?.() ?? Date.now()) }),
+                !mio ? btnCola('Reportar', icono('far fa-flag'), () => abrirReporte({ tipo: 'comentario', objetoId: m.id, padreId: c.id, coleccion: c.col, titulo: String(m.texto).slice(0, 80) })) : null,
                 puedeBorrar ? btnCola('Eliminar comentario', icono('fas fa-trash'), () => eliminarComentario(m)) : null),
             el('p', { class: 'coment-texto', text: m.texto }));
     }));
@@ -1552,7 +1559,7 @@ function refrescarComentarios() {
 }
 async function eliminarComentario(m) {
     if (!comentActual) return;
-    try { await deleteDoc(doc(db, 'galeria', comentActual.id, 'comentarios', m.id)); mostrarToast('Comentario eliminado', 'success'); }
+    try { await deleteDoc(doc(db, comentActual.col, comentActual.id, 'comentarios', m.id)); mostrarToast('Comentario eliminado', 'success'); }
     catch (e) { console.error(e); mostrarToast(tx('No se pudo eliminar el comentario') + cod(e), 'error'); }
 }
 function actualizarContador() { $('coment-contador').textContent = `${$('coment-texto').value.length} / ${MAX_COMENT}`; }
@@ -1570,7 +1577,7 @@ $('form-coment').addEventListener('submit', async (e) => {
     try {
         await esperar(Math.max(0, ultimaPublicacion + 3500 - Date.now())); // respeta el cooldown de las reglas
         const b = writeBatch(db);
-        b.set(doc(collection(db, 'galeria', c.id, 'comentarios')), { texto, ...(alias ? { alias } : {}), uid: estado.user.uid, fecha: serverTimestamp() });
+        b.set(doc(collection(db, c.col, c.id, 'comentarios')), { texto, ...(alias ? { alias } : {}), uid: estado.user.uid, fecha: serverTimestamp() });
         b.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() }); // la marca de "última publicación" que comprueban las reglas
         await b.commit(); ultimaPublicacion = Date.now();
         $('coment-texto').value = ''; actualizarContador();
@@ -1630,7 +1637,7 @@ function actualizarBannerAlbum() {
     $('btn-abrir-modal').hidden = en && !puede; // en un álbum ajeno no hay botón de subir
     if (!en) return;
     $('ap-titulo').textContent = a.titulo; $('ap-desc').textContent = a.descripcion || ''; $('ap-desc').hidden = !a.descripcion;
-    $('ap-nota').hidden = puede; $('ap-editar').hidden = !puede; $('ap-eliminar').hidden = !puede;
+    $('ap-nota').hidden = puede; $('ap-editar').hidden = !puede; $('ap-eliminar').hidden = !puede; $('ap-reportar').hidden = puede;
 }
 function abrirAlbumPub(id, escribirHash = true) {
     albumActivoId = id; cambiarVista('albumes', true);
@@ -1703,6 +1710,114 @@ async function eliminarAlbumPub(a) {
 $('ap-eliminar').addEventListener('click', () => eliminarAlbumPub(albumPorId(albumActivoId)));
 
 // =====================================================================
+// REPORTES: cualquiera puede avisar de algo que incumple las reglas; SOLO el admin los ve (lo exigen las reglas del servidor).
+// El id del documento es  tipo_objeto_uid:  así cada persona reporta cada cosa una sola vez, sin necesidad de código extra.
+// =====================================================================
+const MOTIVOS_REPORTE = ['menores', 'ilegal', 'sexual', 'violencia', 'acoso', 'privacidad', 'copyright', 'spam', 'otro'];
+const MOTIVO_TEXTO = { menores: 'Muestra o pone en riesgo a un menor', ilegal: 'Contenido ilegal', sexual: 'Contenido sexual o desnudez', violencia: 'Violencia o contenido perturbador', acoso: 'Acoso, odio o amenazas', privacidad: 'Muestra a alguien sin su permiso o datos personales', copyright: 'Infringe derechos de autor', spam: 'Spam, estafa o engaño', otro: 'Otro motivo' };
+const TIPO_REPORTE_TEXTO = { publicacion: 'Publicación', album: 'Álbum', comentario: 'Comentario' };
+const esUrgente = (r) => r.estado === 'abierto' && (r.motivo === 'menores' || r.motivo === 'ilegal');
+let reportando = null; // lo que se está reportando: { tipo, objetoId, padreId?, titulo }
+let reportesEnviados = new Set(); try { reportesEnviados = new Set(JSON.parse(ls.get('pf_reportes') || '[]')); } catch { /* lista dañada: se empieza de cero */ }
+function recordarReporte(clave) { reportesEnviados.add(clave); ls.set('pf_reportes', JSON.stringify([...reportesEnviados].slice(-300))); }
+function abrirReporte(obj) {
+    if (reportesEnviados.has(`${obj.tipo}_${obj.objetoId}`)) return mostrarToast('Ya reportaste esto. Gracias', 'info');
+    reportando = obj; $('reporte-objeto').textContent = obj.titulo || ''; $('form-reporte').reset(); $('reporte-error').hidden = true;
+    $('reporte-modal').classList.add('active');
+}
+$('reporte-cerrar').addEventListener('click', () => { $('reporte-modal').classList.remove('active'); reportando = null; });
+$('form-reporte').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const o = reportando; if (!o) return;
+    const err = (m) => { $('reporte-error').textContent = tx(m); $('reporte-error').dataset.clave = m; $('reporte-error').hidden = false; };
+    const motivo = new FormData($('form-reporte')).get('motivo');
+    if (!MOTIVOS_REPORTE.includes(motivo)) return err('Elige un motivo');
+    if (!estado.user) return err('Aún no hay sesión. Recarga la página.');
+    const detalle = $('reporte-detalle').value.trim(), clave = `${o.tipo}_${o.objetoId}`;
+    $('reporte-error').hidden = true; $('reporte-enviar').disabled = true;
+    try {
+        await esperar(Math.max(0, ultimaPublicacion + 3500 - Date.now())); // mismo ritmo anti-spam que lo demás
+        const b = writeBatch(db);
+        b.set(doc(db, 'reportes', `${clave}_${estado.user.uid}`), { tipo: o.tipo, objetoId: o.objetoId, ...(o.padreId ? { padreId: o.padreId } : {}), ...(o.coleccion && o.coleccion !== 'galeria' ? { coleccion: o.coleccion } : {}), motivo, ...(detalle ? { detalle } : {}),
+            ...(o.titulo ? { titulo: String(o.titulo).slice(0, 80) } : {}), uid: estado.user.uid, estado: 'abierto', fecha: serverTimestamp() });
+        b.set(doc(db, 'limites', estado.user.uid), { ultima: serverTimestamp() });
+        await b.commit(); ultimaPublicacion = Date.now(); recordarReporte(clave);
+        $('reporte-modal').classList.remove('active'); reportando = null; mostrarToast('Reporte enviado. Gracias por ayudar a cuidar el sitio.', 'success');
+    } catch (e2) { console.error(e2); err(tx('No se pudo enviar el reporte. Si ya lo reportaste antes, ya lo tenemos.') + cod(e2)); }
+    finally { $('reporte-enviar').disabled = false; }
+});
+$('ap-reportar').addEventListener('click', () => { const a = albumPorId(albumActivoId); if (a) abrirReporte({ tipo: 'album', objetoId: a.id, titulo: a.titulo }); });
+
+// ---- Panel del admin ----
+function gestionarReportes() { // se ejecuta cada vez que cambia quién eres: solo el admin escucha los reportes
+    const admin = esAdmin();
+    $('tab-reportes').hidden = !admin;
+    if (admin && !reportesAdmin.unsub) {
+        reportesAdmin.unsub = onSnapshot(query(collection(db, 'reportes'), orderBy('fecha', 'desc')), (snap) => {
+            reportesAdmin.lista = snap.docs.map((d) => ({ ...d.data(), id: d.id })); pintarReportes(); actualizarTabReportes();
+        }, (err) => { console.error(err); mostrarToast('Error al cargar los reportes', 'error'); });
+    } else if (!admin && reportesAdmin.unsub) {
+        reportesAdmin.unsub(); reportesAdmin.unsub = null; reportesAdmin.lista = []; pintarReportes(); actualizarTabReportes();
+        if (estado.vista === 'reportes') cambiarVista('publico');
+    }
+}
+function actualizarTabReportes() {
+    const abiertos = reportesAdmin.lista.filter((r) => r.estado === 'abierto'), n = $('reportes-n');
+    n.textContent = String(abiertos.length); n.hidden = abiertos.length === 0;
+}
+$('rep-filtro').addEventListener('change', () => { reportesAdmin.filtro = $('rep-filtro').value; pintarReportes(); });
+function reporteExiste(r) { // ¿lo reportado sigue estando en el sitio?
+    if (r.tipo === 'publicacion') return estado.items.some((i) => i.id === r.objetoId && !i.borrado);
+    if (r.tipo === 'album') return albumExiste(r.objetoId);
+    return true; // un comentario no se puede comprobar sin abrir su publicación: se intenta y, si no existe, el servidor responde
+}
+function pintarReportes() {
+    const todos = reportesAdmin.lista, visibles = todos.filter((r) => reportesAdmin.filtro === 'todos' || r.estado === 'abierto');
+    visibles.sort((a, b) => esUrgente(b) - esUrgente(a) || (b.fecha?.toMillis?.() ?? 0) - (a.fecha?.toMillis?.() ?? 0)); // urgentes primero, luego los más nuevos
+    $('rep-vacio').hidden = visibles.length > 0;
+    $('rep-lista').replaceChildren(...visibles.map((r) => {
+        const otros = todos.filter((x) => x.tipo === r.tipo && x.objetoId === r.objetoId && x.estado === 'abierto').length;
+        const abierto = r.estado === 'abierto', existe = reporteExiste(r);
+        const acc = [];
+        if (abierto) {
+            if (existe && r.tipo !== 'comentario') acc.push(btnCola('Ver', icono('fas fa-eye'), () => verReportado(r)));
+            if (existe && r.tipo === 'publicacion') acc.push(btnCola('A la papelera', icono('fas fa-trash'), () => accionReporte(r, 'papelera')));
+            if (existe && r.tipo === 'album') acc.push(btnCola('Eliminar álbum', icono('fas fa-trash'), () => accionReporte(r, 'album')));
+            if (r.tipo === 'comentario') acc.push(btnCola('Eliminar comentario', icono('fas fa-trash'), () => accionReporte(r, 'comentario')));
+            acc.push(btnCola('Resolver', icono('fas fa-check'), () => accionReporte(r, 'resolver')), btnCola('Descartar', icono('fas fa-xmark'), () => accionReporte(r, 'descartar')));
+        }
+        return el('article', { class: 'rep-card' + (esUrgente(r) ? ' urgente' : '') + (abierto ? '' : ' cerrado'), 'data-id': r.id },
+            el('div', { class: 'rep-cab' },
+                el('span', { class: 'rep-motivo', text: tx(MOTIVO_TEXTO[r.motivo] || 'Otro motivo') }),
+                el('span', { text: tx(TIPO_REPORTE_TEXTO[r.tipo] || 'Publicación') }),
+                esUrgente(r) ? el('span', { text: tx('Urgente') }) : null,
+                !abierto ? el('span', { text: tx(r.estado === 'resuelto' ? 'Resuelto' : 'Descartado') }) : null,
+                el('time', { class: 'rep-fecha', text: fmtFechaHora(r.fecha?.toMillis?.() ?? Date.now()) })),
+            el('p', { class: 'rep-titulo', text: r.titulo || '' }), // lo escribió un usuario: solo textContent
+            r.detalle ? el('p', { class: 'rep-detalle', text: r.detalle }) : null,
+            (abierto && otros > 1) ? el('p', { class: 'rep-detalle', text: tx('{n} reportes de este contenido', { n: otros }) }) : null,
+            (abierto && !existe) ? el('p', { class: 'rep-detalle', text: tx('Ya no está visible') }) : null,
+            acc.length ? el('div', { class: 'rep-acciones' }, ...acc) : null);
+    }));
+}
+async function cerrarReportesDe(tipo, objetoId, nuevo) { // al actuar sobre un contenido, se cierran TODOS sus reportes abiertos
+    const afectados = reportesAdmin.lista.filter((r) => r.tipo === tipo && r.objetoId === objetoId && r.estado === 'abierto');
+    for (let i = 0; i < afectados.length; i += 400) { const b = writeBatch(db); afectados.slice(i, i + 400).forEach((r) => b.update(doc(db, 'reportes', r.id), { estado: nuevo })); await b.commit(); }
+}
+function verReportado(r) {
+    if (r.tipo === 'album') { abrirAlbumPub(r.objetoId); return; }
+    cambiarVista('publico'); location.hash = `#p/${r.objetoId}`; // irAPublicacion abre su álbum, si lo tiene, y la foto
+}
+async function accionReporte(r, accion) {
+    try {
+        if (accion === 'papelera') { await updateDoc(doc(db, 'galeria', r.objetoId), { borrado: true }); await cerrarReportesDe(r.tipo, r.objetoId, 'resuelto'); mostrarToast('Movida a la papelera', 'success'); }
+        else if (accion === 'album') { const a = albumPorId(r.objetoId); if (a) await eliminarAlbumPub(a); if (!albumExiste(r.objetoId)) await cerrarReportesDe('album', r.objetoId, 'resuelto'); }
+        else if (accion === 'comentario') { await deleteDoc(doc(db, r.coleccion || 'galeria', r.padreId, 'comentarios', r.objetoId)); await cerrarReportesDe(r.tipo, r.objetoId, 'resuelto'); mostrarToast('Comentario eliminado', 'success'); }
+        else { await cerrarReportesDe(r.tipo, r.objetoId, accion === 'resolver' ? 'resuelto' : 'descartado'); mostrarToast('Reporte cerrado', 'success'); }
+    } catch (e) { console.error(e); mostrarToast(tx('No se pudo completar la acción') + cod(e), 'error'); }
+}
+
+// =====================================================================
 // IDIOMAS (español / inglés). El diccionario vive en i18n.js: tx('texto en español') devuelve la traducción.
 // Lo que está en el HTML se traduce solo (data-i18n); lo que el JS escribe en pantalla se vuelve a dibujar aquí.
 // =====================================================================
@@ -1717,7 +1832,7 @@ function aplicarIdioma(l, guardar = true) {
     aplicarTema(document.documentElement.dataset.tema || 'oscuro', false);
     actualizarUIAdmin(); actualizarBoton(); renderPrevias(); mostrarPagina(); pintarAlbumes(); etiquetaMetodo();
     $('subida-titulo').textContent = tituloSubida();
-    pintarFormNov(); pintarNovedades(); actualizarPuntoNovedades(); refrescarComentarios(); pintarAlbumesPub(); actualizarBannerAlbum(); pintarModalAP(); // novedades, comentarios y álbumes se redibujan en el idioma nuevo
+    pintarFormNov(); pintarNovedades(); actualizarPuntoNovedades(); refrescarComentarios(); pintarAlbumesPub(); actualizarBannerAlbum(); pintarModalAP(); pintarReportes(); actualizarTabReportes(); // novedades, comentarios, álbumes y reportes se redibujan en el idioma nuevo
     estado.cola.forEach((j) => { j.estadoBotones = null; pintarFila(j); });
     if (estado.privado) pintarGridPrivado();
     if (!$('album-crear').disabled) $('album-crear').textContent = tx('Crear álbum');        // botones con texto fijo en el HTML que el JS solo cambia al enviar

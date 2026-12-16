@@ -1,6 +1,6 @@
 # 🎞️ Pollita Feliz
 
-Galería compartida de fotos y videos con estética de cuarto oscuro, más **álbumes privados cifrados**, **álbumes públicos**, **comentarios**, **novedades del sitio** y **español / inglés**.
+Galería compartida de fotos y videos con estética de cuarto oscuro, más **álbumes privados cifrados**, **álbumes públicos**, **reportes y moderación**, **comentarios**, **novedades del sitio** y **español / inglés**.
 Sitio estático (HTML + CSS + JS, sin compilar).
 
 ## Estructura
@@ -42,6 +42,20 @@ Una llave maestra aleatoria cifra cada archivo en el navegador; esa llave se gua
 recuperación. Sin el secreto y sin la clave de recuperación, **nadie** puede recuperar el contenido. Se bloquean solos por inactividad.
 Para apagar la función: `ALBUMES_PRIVADOS = false` en `js/script.js`.
 
+## Reportes y moderación
+- Botón de bandera en publicaciones, comentarios y álbumes ajenos. Motivos: menores, ilegal, sexual, violencia, acoso, privacidad, derechos de autor, spam, otro.
+- Un reporte por persona y contenido (el id del documento es `tipo_objeto_uid`). Los reportes **solo los lee el admin** (pestaña "Reportes", visible solo con sesión de admin).
+- El panel pone primero los urgentes (menores e ilegal) y permite: ver, mandar a la papelera, eliminar álbum o comentario, resolver o descartar (cierra todos los reportes de ese contenido).
+- **Contenido que muestra abuso sexual infantil:** quítalo del sitio, NO lo descargues ni lo reenvíes, y denúncialo a la Fiscalía General de la República / PNC (911), al portal de la IWF para El Salvador (report.iwf.org.uk/sv) o a NCMEC (report.cybertip.org).
+- Álbumes privados: no se pueden reportar desde la página (el contenido está cifrado). Si recibes una denuncia creíble, bórralo desde la consola de Firebase (documento `albumes/<id>`).
+- Reglas nuevas: `backend/reglas-nuevas-reportes.txt`.
+
+## Aviso legal pendiente
+Por decisión del dueño, el sitio se publica **sin términos de uso ni política de privacidad** hasta consultar a un abogado. Eso tiene riesgos: la ley salvadoreña de datos personales
+(Decreto N.º 144, 2024) espera un aviso de privacidad de quien trata datos, y sin términos las reglas de contenido y la moderación quedan menos respaldadas.
+Los borradores ya hechos (con pruebas contra el código) están en `PollitaF-con-legal-borrador.zip`, **fuera de este proyecto a propósito**:
+cualquier archivo del repositorio queda público en GitHub Pages. Llévaselos al abogado y, cuando los apruebe, se vuelven a añadir.
+
 ## Álbumes públicos
 Pestaña "Álbumes públicos": colecciones con título (p. ej. «Mis vacaciones») a las que se suben fotos y videos para todos.
 - **Cualquiera crea un álbum; solo su creador (o el admin) puede subirle cosas, editarlo o borrarlo.** Los demás lo ven, reaccionan y comentan.
@@ -60,6 +74,7 @@ Pestaña "Álbumes públicos": colecciones con título (p. ej. «Mis vacaciones�
 - **Comentarios**: botón de burbuja en cada publicación de la galería (no en los álbumes privados). Hasta 280 caracteres, nombre opcional,
   mismo ritmo anti-spam que las subidas. Pueden borrar un comentario: su autor, el dueño de la publicación y el admin.
 - Al añadir estas funciones hay que pegar dos bloques en las reglas de Firestore: están en `backend/reglas-nuevas-novedades-y-comentarios.txt`.
+- **Las novedades también tienen reacciones con emoji y comentarios** (los mismos que la galería). Comentar: cualquiera; borrar un comentario de una novedad: su autor o el admin. Reglas: `backend/reglas-nuevas-novedades-interaccion.txt`.
 
 ## Idiomas
 Los textos están escritos en español en el código y `tx('texto')` devuelve su traducción. El diccionario está en `js/i18n.js`.

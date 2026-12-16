@@ -11,7 +11,7 @@
     <meta property="og:site_name" content="Pollita Feliz">
     <meta property="og:title" content="Pollita Feliz">
     <meta property="og:description" content="Un rollo de recuerdos para revelar entre todos.">
-    <meta property="og:image" content="https://pollita-f.netlify.app/img/preview.png">
+    <meta property="og:image" content="https://dey2109.github.io/pollita-feliz/img/preview.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:locale" content="es_ES">
@@ -58,6 +58,7 @@
             <button type="button" class="vista" data-vista="albumes" aria-pressed="false"><i class="fas fa-folder-open"></i> <span data-i18n>Álbumes públicos</span></button>
             <button type="button" class="vista" data-vista="privado" aria-pressed="false"><i class="fas fa-lock"></i> <span data-i18n>Álbumes privados</span></button>
             <button type="button" class="vista" data-vista="novedades" aria-pressed="false"><i class="fas fa-bullhorn"></i> <span data-i18n>Novedades</span></button>
+            <button type="button" class="vista" id="tab-reportes" data-vista="reportes" aria-pressed="false" hidden><i class="fas fa-flag"></i> <span data-i18n>Reportes</span> <span id="reportes-n" class="reportes-n" hidden></span></button>
         </nav>
 
         <div id="vista-publica">
@@ -71,6 +72,7 @@
                 <p id="ap-nota" class="priv-nota" hidden data-i18n>Solo quien creó el álbum puede añadir fotos y videos.</p>
                 <div class="ap-acciones">
                     <button type="button" id="ap-compartir" class="btn-cancel"><i class="fas fa-share-nodes"></i> <span data-i18n>Compartir</span></button>
+                    <button type="button" id="ap-reportar" class="btn-cancel" hidden><i class="far fa-flag"></i> <span data-i18n>Reportar</span></button>
                     <button type="button" id="ap-editar" class="btn-cancel" hidden><i class="fas fa-pen"></i> <span data-i18n>Editar álbum</span></button>
                     <button type="button" id="ap-eliminar" class="btn-cancel danger" hidden><i class="fas fa-trash"></i> <span data-i18n>Eliminar álbum</span></button>
                 </div>
@@ -159,13 +161,22 @@
                     <div class="field"><label for="nov-version" data-i18n>Versión (ej. 2.1)</label><input type="text" id="nov-version" maxlength="20"></div>
                 </div>
                 <div class="field"><label for="nov-titulo" data-i18n>Título</label><input type="text" id="nov-titulo" maxlength="80" required></div>
-                <div class="field"><label for="nov-texto" data-i18n>Texto</label><textarea id="nov-texto" maxlength="10000" rows="10" required></textarea></div>
+                <div class="field"><label for="nov-texto" data-i18n>Texto</label><textarea id="nov-texto" maxlength="1500" rows="5" required></textarea></div>
                 <label class="check"><input type="checkbox" id="nov-fijada"><span data-i18n>Fijar arriba</span></label>
                 <p id="nov-error" class="form-error" role="alert" hidden></p>
                 <div class="modal-actions"><button type="button" id="nov-cancelar" class="btn-cancel" hidden>Cancelar edición</button><button type="submit" id="nov-publicar" class="btn-submit">Publicar</button></div>
             </form>
             <div id="nov-lista" class="nov-lista"></div>
             <p id="nov-vacio" class="empty" hidden data-i18n>Aún no hay novedades.</p>
+        </section>
+
+        <!-- REPORTES: solo el admin ve esta pestaña -->
+        <section id="vista-reportes" hidden aria-label="Reportes" data-i18n-attr="aria-label">
+            <div class="toolbar"><h2 data-i18n>Reportes</h2></div>
+            <p class="priv-intro" data-i18n>Revisa lo que reporta la gente. Los de menores o contenido ilegal van primero.</p>
+            <div class="rep-barra"><select id="rep-filtro" aria-label="Reportes" data-i18n-attr="aria-label"><option value="abiertos" data-i18n>Abiertos</option><option value="todos" data-i18n>Todos</option></select></div>
+            <div id="rep-lista" class="rep-lista"></div>
+            <p id="rep-vacio" class="empty" hidden data-i18n>Aún no hay reportes.</p>
         </section>
     </main>
 
@@ -248,6 +259,32 @@
                 <div class="field"><label for="ap-input-desc" data-i18n>Descripción (opcional)</label><textarea id="ap-input-desc" maxlength="200" rows="3"></textarea></div>
                 <p id="ap-error" class="form-error" role="alert" hidden></p>
                 <button type="submit" class="btn-submit" id="ap-guardar">Crear álbum</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- REPORTAR contenido -->
+    <div id="reporte-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="reporte-titulo">
+        <div class="modal-box">
+            <button type="button" class="modal-close" id="reporte-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+            <h3 id="reporte-titulo" data-i18n>Reportar</h3>
+            <p id="reporte-objeto" class="coment-post"></p>
+            <form id="form-reporte" autocomplete="off">
+                <fieldset class="rep-motivos"><legend data-i18n>¿Qué problema tiene?</legend>
+                    <label class="rep-op"><input type="radio" name="motivo" value="menores"><span data-i18n>Muestra o pone en riesgo a un menor</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="ilegal"><span data-i18n>Contenido ilegal</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="sexual"><span data-i18n>Contenido sexual o desnudez</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="violencia"><span data-i18n>Violencia o contenido perturbador</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="acoso"><span data-i18n>Acoso, odio o amenazas</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="privacidad"><span data-i18n>Muestra a alguien sin su permiso o datos personales</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="copyright"><span data-i18n>Infringe derechos de autor</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="spam"><span data-i18n>Spam, estafa o engaño</span></label>
+                    <label class="rep-op"><input type="radio" name="motivo" value="otro"><span data-i18n>Otro motivo</span></label>
+                </fieldset>
+                <div class="field"><label for="reporte-detalle" data-i18n>Detalles (opcional)</label><textarea id="reporte-detalle" maxlength="500" rows="3"></textarea></div>
+                <p class="priv-nota" data-i18n>Si alguien está en peligro inmediato, llama al 911. El contenido que muestra abuso sexual infantil se denuncia a la Fiscalía (FGR) o a la PNC.</p>
+                <p id="reporte-error" class="form-error" role="alert" hidden></p>
+                <button type="submit" class="btn-submit" id="reporte-enviar" data-i18n>Enviar reporte</button>
             </form>
         </div>
     </div>
