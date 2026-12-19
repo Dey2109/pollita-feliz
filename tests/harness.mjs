@@ -21,8 +21,12 @@ export function crearPagina({ idioma = 'es', hash = '', retrasarAlbumes = false,
   const w = dom.window; w.localStorage.setItem('pf_tutorial', '1'); w.localStorage.setItem('pf_idioma', idioma);
   const o = { w, store: new Map(), oyentes: [], pendientes: [], reloj: 1_700_000_000_000, n: 0, cbAuth: null };
   const hijos = (path) => [...o.store].filter(([p]) => p.startsWith(path + '/') && !p.slice(path.length + 1).includes('/'));
-  const snap = (q) => { const arr = hijos(q.path).map(([p, d]) => ({ id: p.split('/').pop(), data: () => ({ ...d }) }));
-    if (q.ob) { const dir = q.ob.dir === 'desc' ? -1 : 1, t = (d) => d.data()[q.ob.field]?.toMillis?.() ?? 0; arr.sort((a, b) => dir * (t(a) - t(b))); } return { docs: arr }; };
+  // Una consulta = colección + restricciones (orderBy / where / limit), igual que en Firestore. Solo se simula where "==".
+  const snap = (q) => { let arr = hijos(q.path).map(([p, d]) => ({ id: p.split('/').pop(), data: () => ({ ...d }) })); const r = q.r || [];
+    for (const x of r.filter((x) => x.t === 'where')) arr = arr.filter((d) => d.data()[x.field] === x.v);
+    const ob = r.find((x) => x.t === 'orderBy'); if (ob) { const dir = ob.dir === 'desc' ? -1 : 1, t = (d) => d.data()[ob.field]?.toMillis?.() ?? 0; arr.sort((a, b) => dir * (t(a) - t(b))); }
+    const lim = r.find((x) => x.t === 'limit'); if (lim) arr = arr.slice(0, lim.n);
+    return { docs: arr, size: arr.length }; };
   o.avisar = () => o.oyentes.forEach((x) => x.cb(snap(x.q)));
   o.liberarAlbumes = () => { o.pendientes.forEach((x) => { o.oyentes.push(x); x.cb(snap(x.q)); }); o.pendientes = []; };
   const sello = () => { const t = (o.reloj += 1000); return { toMillis: () => t }; }; // serverTimestamp(): una hora que sube siempre
@@ -31,12 +35,12 @@ export function crearPagina({ idioma = 'es', hash = '', retrasarAlbumes = false,
     db: {}, auth: { currentUser: { getIdToken: async () => 'tok' } }, WORKER_URL: 'https://w.dev/',
     collection: (db, ...seg) => ({ isCol: true, path: seg.join('/') }),
     doc: (a, ...seg) => (a?.isCol && !seg.length ? { path: `${a.path}/auto${++o.n}`, id: `auto${o.n}` } : { path: seg.join('/'), id: seg.at(-1) }),
-    query: (c, ob) => ({ ...c, ob }), orderBy: (field, dir) => ({ field, dir }), serverTimestamp: () => ({ __ts: true }), deleteField: () => 'DEL',
+    query: (c, ...r) => ({ ...c, r }), orderBy: (field, dir) => ({ t: 'orderBy', field, dir }), limit: (n) => ({ t: 'limit', n }), where: (field, op, v) => ({ t: 'where', field, op, v }), serverTimestamp: () => ({ __ts: true }), deleteField: () => 'DEL',
     updateDoc: async (ref, d) => { const act = { ...(o.store.get(ref.path) || {}) }; // acepta rutas con punto ("reac.uid") como Firestore: cambia solo esa entrada del mapa
       for (const [k, v] of Object.entries(d)) { const [a, b] = k.split('.'); if (b === undefined) { if (v === 'DEL') delete act[k]; else act[k] = v; } else { act[a] = { ...(act[a] || {}) }; if (v === 'DEL') delete act[a][b]; else act[a][b] = v; } }
       o.store.set(ref.path, act); o.avisar(); },
     deleteDoc: async (ref) => { o.store.delete(ref.path); o.avisar(); },
-    arrayUnion: (u) => u, arrayRemove: (u) => u, getDoc: async () => ({ exists: () => false }),
+    arrayUnion: (u) => u, arrayRemove: (u) => u, getDoc: async (ref) => ({ exists: () => o.store.has(ref.path), data: () => ({ ...o.store.get(ref.path) }), id: ref.id }),
     writeBatch: () => { const ops = []; return {
       set: (ref, d) => ops.push(() => o.store.set(ref.path, resolver(d))),
       update: (ref, d) => ops.push(() => o.store.set(ref.path, { ...(o.store.get(ref.path) || {}), ...d })),

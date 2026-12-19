@@ -14,6 +14,11 @@ tomar(new RegExp(`\\btx\\(\\s*${LIT}`, 'g')); tomar(new RegExp(`mostrarToast\\(\
 tomar(new RegExp(`btnAccion\\(\\s*'[\\w-]+',\\s*${LIT}`, 'g')); tomar(new RegExp(`new Error\\(\\s*${LIT}`, 'g')); tomar(new RegExp(`(?:err|errorDesbloqueo|bloquearAlbum)\\(\\s*${LIT}`, 'g'));
 for (const m of js.matchAll(/const (?:MOTIVO_TEXTO|TIPO_REPORTE_TEXTO|TIPOS_NOVEDAD|TEXTO_ESTADO) = \{([^}]*)\}/g)) for (const v of m[1].matchAll(/:\s*'((?:[^'\\\n]|\\.)*)'/g)) claves.add(v[1]); // textos que viven dentro de objetos
 for (const m of cripto.matchAll(/return '((?:[^'\\\n]|\\.)*)';/g)) if (/[a-z]{3}/.test(m[1])) claves.add(m[1]);
+// Se revisan TODOS los argumentos (no solo el primero) de las llamadas que muestran textos, y los valores por defecto de sus parámetros:
+// así un modal de confirmación con un texto sin traducir no se escapa.
+const argumentos = (t, i) => { let d = 0, q = null, ini = i + 1; const res = []; for (let j = i; j < t.length; j++) { const c = t[j];
+  if (q) { if (c === '\\') j++; else if (c === q) q = null; } else if (c === "'" || c === '"' || c === '`') q = c; else if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) { d--; if (d === 0) { res.push(t.slice(ini, j)); return res; } } else if (c === ',' && d === 1) { res.push(t.slice(ini, j)); ini = j + 1; } } return res; };
+for (const nombre of ['confirmar', 'pedirTexto', 'mostrarToast']) for (const m of js.matchAll(new RegExp(`(?<![\\w.])${nombre}\\(`, 'g'))) for (const arg of argumentos(js, m.index + m[0].length - 1)) for (const l of arg.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) { const x = l[1].replace(/\\'/g, "'"); if (/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(x) && (x.includes(' ') || /^[A-ZÁÉÍÓÚÑ¿¡]/.test(x)) && !x.includes('${')) claves.add(x); }
 for (const k of ['Origen no permitido', 'Sesión no válida', 'Formulario inválido', 'Falta el archivo', 'Tipo de archivo no permitido', 'El archivo pesa más de 20MB', 'Telegram rechazó el archivo', 'Demasiadas solicitudes. Espera unos segundos.']) claves.add(k); // mensajes que llegan del Worker
 const sin = [...claves].filter((k) => k && /[A-Za-zÁÉÍÓÚÑáéíóúñ]{2}/.test(k) && !(k in EN) && !/^(fas|far) /.test(k) && !/^[a-z]+$/.test(k) && !k.includes('${'));
 assert.deepEqual(sin, [], 'SIN TRADUCIR: ' + JSON.stringify(sin)); console.log(`OK ${claves.size} frases detectadas, todas con traducción`);

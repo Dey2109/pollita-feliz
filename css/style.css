@@ -545,3 +545,17 @@ kbd { display: inline-block; min-width: 24px; padding: 1px 7px; border: 1px soli
 .nov-coment-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--paper-dim); font: .78rem var(--mono); cursor: pointer; transition: color .2s, border-color .2s; }
 .nov-coment-btn:hover, .nov-coment-btn:focus-visible { color: var(--safelight); border-color: var(--safelight); }
 .nov-pie .nov-acciones { margin: 0 0 0 auto; }
+
+/* =====================================================================
+   v1.0.2-beta: carga por tramos, privacidad y reglas, distintivo de reCAPTCHA
+   ===================================================================== */
+/* Se oculta el distintivo flotante de reCAPTCHA. Google lo permite siempre que el sitio lo avise de forma visible: ver .pie-recaptcha en el pie. */
+.grecaptcha-badge { visibility: hidden; }
+.pie-recaptcha { margin-top: 8px; color: var(--paper-dim); font: .7rem var(--mono); text-align: center; }
+.btn-cargar-mas { display: block; margin: 18px auto 0; }
+.ap-mas-envoltura { display: flex; justify-content: center; margin-top: 18px; }
+.privacidad-box { max-width: 560px; width: calc(100% - 32px); max-height: 85vh; overflow-y: auto; text-align: left; }
+.privacidad-box h4 { margin: 18px 0 8px; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--safelight); font-family: var(--mono); }
+.privacidad-box ul { margin: 0 0 4px 1.1rem; padding: 0; display: grid; gap: 7px; }
+.privacidad-box li { color: var(--paper-dim); font-size: .9rem; line-height: 1.55; }
+.privacidad-nota { margin-top: 16px; color: var(--paper-dim); font: .75rem var(--mono); }

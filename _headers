@@ -1,0 +1,6 @@
+# Cabeceras de Netlify. El service worker y el manifiesto NUNCA deben quedarse guardados mucho tiempo:
+# si el navegador conserva una copia vieja de sw.js, tarda en enterarse de las versiones nuevas.
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache

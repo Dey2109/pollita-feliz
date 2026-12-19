@@ -7,7 +7,7 @@
 import { db, auth, WORKER_URL } from './config.js';
 import { crearAlbumCripto, abrirAlbumCripto, cifrarBytes, descifrarBytes, cifrarJSON, descifrarJSON, aB64, deB64, agrupar, normalizarCodigo, validarSecreto, CODIGO_VALIDO } from './cripto.js';
 import { tx, idiomaActual, setIdioma, idiomaInicial, localeActual, traducirDocumento } from './i18n.js';
-import { collection, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, arrayUnion, arrayRemove, writeBatch, deleteField, getDoc }
+import { collection, deleteDoc, doc, onSnapshot, query, orderBy, limit, where, serverTimestamp, updateDoc, arrayUnion, arrayRemove, writeBatch, deleteField, getDoc }
     from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
@@ -20,11 +20,14 @@ const cod = (e) => (e?.code ? ` (${e.code})` : '');
 // localStorage puede lanzar error (modo privado, almacenamiento lleno): este envoltorio evita que eso rompa la página.
 const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento: seguimos */ } } };
 const novState = { lista: [], editando: null }; // novedades (se declara arriba porque actualizarUIAdmin puede ejecutarse pronto)
-const albumesPub = { lista: [], listo: false }; // álbumes públicos (se declara arriba por la misma razón)
+const albumesPub = { lista: [], listo: false, limite: 50, hayMas: false, extra: new Map(), faltan: new Set(), unsub: null }; // álbumes públicos (se declara arriba por la misma razón)
 let albumActivoId = null;                          // el álbum público que se está viendo (null = la galería general)
 let ctxAlbumActual = '';                           // para saber cuándo hay que limpiar búsqueda y filtros (al entrar o salir de un álbum)
 let apEditando = null;                             // null = creando un álbum; si no, el álbum que se está editando
 const reportesAdmin = { lista: [], unsub: null, filtro: 'abiertos' }; // reportes (solo los carga el admin; se declara arriba por la misma razón)
+// ---- Carga por tramos: Firestore cobra por documento leído, así que NO se baja toda la base de datos en cada visita ----
+const POR_CARGA = 150; // publicaciones que se piden de golpe, y otras tantas cada vez que se pulsa "Cargar más"
+const fuentes = { feed: [], album: [], extra: new Map(), faltan: new Set(), pidiendo: new Set(), limite: POR_CARGA, hayMas: false, unsubFeed: null, unsubAlbum: null };
 let comentActual = null;                          // { id, titulo, duenoPost, items, unsub } de la publicación cuyos comentarios están abiertos
 // "Nuevo": lo que otras personas publicaron desde tu última visita. La fecha se guarda en ESTE navegador.
 // 0 = primera visita: no se marca nada como nuevo (si no, absolutamente todo lo sería).
@@ -170,17 +173,65 @@ $('btn-admin')?.addEventListener('click', async () => {
 });
 
 // ---------- Firestore (tiempo real) ----------
-const q = query(collection(db, 'galeria'), orderBy('fecha', 'desc'));
-onSnapshot(q, (snap) => {
-    $('loading-skeleton').style.display = 'none';
-    estado.items = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    // Ya NO reiniciamos a la página 1: si alguien sube algo mientras miras la 3, te quedas en la 3.
-    mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
-    if (!estado.listo) { estado.listo = true; irAPublicacion(); } // si entraron por un enlace #p/<id>, vamos a esa publicación
-}, (err) => {
-    console.error(err);
-    mostrarToast('Error al cargar la galería', 'error');
-});
+// Tres fuentes se funden en estado.items (que es lo que usan la galería, los álbumes, los enlaces, la búsqueda y los reportes):
+//   feed  = las N publicaciones más recientes, en tiempo real. N crece con "Cargar más".
+//   album = TODAS las del álbum que estás mirando (consulta propia): así un álbum viejo se ve completo aunque no esté entre las N recientes.
+//   extra = publicaciones pedidas sueltas (un enlace directo o un reporte sobre algo antiguo).
+function recomponerItems() {
+    const todas = new Map();
+    for (const i of fuentes.extra.values()) todas.set(i.id, i);   // el orden importa: lo que viene en vivo pisa a lo pedido suelto
+    for (const i of fuentes.album) todas.set(i.id, i);
+    for (const i of fuentes.feed) todas.set(i.id, i);
+    const ms = (i) => i.fecha?.toMillis?.() ?? Date.now();        // una publicación recién enviada aún no tiene la hora del servidor: cuenta como "ahora"
+    estado.items = [...todas.values()].sort((a, b) => ms(b) - ms(a));
+}
+function suscribirGaleria() {
+    fuentes.unsubFeed?.();
+    fuentes.unsubFeed = onSnapshot(query(collection(db, 'galeria'), orderBy('fecha', 'desc'), limit(fuentes.limite)), (snap) => {
+        $('loading-skeleton').style.display = 'none';
+        fuentes.feed = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+        fuentes.hayMas = snap.size >= fuentes.limite; // si llegó el máximo pedido, probablemente hay más
+        recomponerItems(); actualizarCargarMas();
+        // Ya NO reiniciamos a la página 1: si alguien sube algo mientras miras la 3, te quedas en la 3.
+        mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
+        if (!estado.listo) { estado.listo = true; irAPublicacion(); } // si entraron por un enlace #p/<id>, vamos a esa publicación
+    }, (err) => {
+        console.error(err);
+        mostrarToast('Error al cargar la galería', 'error');
+    });
+}
+suscribirGaleria();
+function actualizarCargarMas() { $('btn-cargar-mas').hidden = !(fuentes.hayMas && !albumActivoId); $('btn-cargar-mas').disabled = false; }
+$('btn-cargar-mas').addEventListener('click', () => { $('btn-cargar-mas').disabled = true; fuentes.limite += POR_CARGA; suscribirGaleria(); });
+function escucharItemsAlbum(id) { // al entrar en un álbum se escucha SU consulta; al salir se deja de escuchar
+    fuentes.unsubAlbum?.(); fuentes.unsubAlbum = null; fuentes.album = []; recomponerItems();
+    if (!id) return;
+    fuentes.unsubAlbum = onSnapshot(query(collection(db, 'galeria'), where('album', '==', id)), (snap) => { // sin orderBy a propósito: así no hace falta crear un índice en Firebase
+        if (albumActivoId !== id) return;
+        fuentes.album = snap.docs.map((d) => ({ ...d.data(), id: d.id })); recomponerItems();
+        mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
+    }, (err) => { console.error(err); mostrarToast('Error al cargar la galería', 'error'); });
+}
+async function asegurarItem(id) { // pide UNA publicación que no está cargada (un enlace directo, un reporte antiguo)
+    const ya = estado.items.find((i) => i.id === id); if (ya) return ya;
+    if (fuentes.faltan.has(id) || fuentes.pidiendo.has(id)) return null; // ya sabemos que no existe, o ya se está pidiendo: no se repite
+    fuentes.pidiendo.add(id);
+    try {
+        const s = await getDoc(doc(db, 'galeria', id));
+        if (!s.exists()) { fuentes.faltan.add(id); return null; }
+        const item = { ...s.data(), id: s.id }; fuentes.extra.set(id, item); recomponerItems(); return item;
+    } catch (e) { console.error(e); fuentes.faltan.add(id); return null; }
+    finally { fuentes.pidiendo.delete(id); }
+}
+async function asegurarAlbum(id) { // lo mismo, para un álbum que no está entre los que se cargaron
+    if (albumExiste(id)) return albumPorId(id);
+    if (albumesPub.faltan.has(id)) return null;
+    try {
+        const s = await getDoc(doc(db, 'albumesPublicos', id));
+        if (!s.exists()) { albumesPub.faltan.add(id); return null; }
+        const a = { ...s.data(), id: s.id }; albumesPub.extra.set(id, a); return a;
+    } catch (e) { console.error(e); albumesPub.faltan.add(id); return null; }
+}
 
 function detectarTipo(url, tipoDB) {
     const u = (url || '').toLowerCase();
@@ -454,8 +505,12 @@ async function compartir(item) {
 const leerHash = () => (location.hash.match(/^#p\/([\w-]+)$/) || [])[1] || null;
 function irAPublicacion(id = leerHash()) {
     const item = id && estado.items.find((i) => i.id === id && !i.borrado);
-    if (!item) return;
-    if (item.album && !albumesPub.listo) return; // todavía no sabemos si su álbum existe: se reintenta cuando lleguen los álbumes
+    if (!item) { // no está entre las cargadas: se pide suelta (y si existe, se vuelve a intentar)
+        if (id) asegurarItem(id).then((it) => { if (it && !it.borrado) irAPublicacion(id); });
+        return;
+    }
+    if (item.album && !albumesPub.listo) return;
+    if (item.album && !albumExiste(item.album) && albumesPub.hayMas && !albumesPub.faltan.has(item.album)) { asegurarAlbum(item.album).then(() => irAPublicacion(id)); return; } // su álbum puede estar fuera de los cargados // todavía no sabemos si su álbum existe: se reintenta cuando lleguen los álbumes
     if (item.album && albumExiste(item.album)) { if (albumActivoId !== item.album || estado.vista !== 'albumes') { albumActivoId = item.album; cambiarVista('albumes', true); } } // la publicación está en un álbum: se abre ese álbum
     else if (albumActivoId || estado.vista !== 'publico') cambiarVista('publico');
     estado.filtro = 'todo'; estado.busqueda = ''; $('buscador').value = ''; marcarFiltro();
@@ -954,9 +1009,17 @@ $('modal-subida').addEventListener('click', (e) => { if (e.target === $('modal-s
 const zona = $('drop-zone');
 ['dragenter', 'dragover'].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add('dragover'); }));
 ['dragleave', 'drop'].forEach((ev) => zona.addEventListener(ev, () => zona.classList.remove('dragover')));
+// Aviso INMEDIATO de archivos demasiado pesados (antes de las vistas previas y de intentar cifrar nada). Las imágenes no cuentan: se recomprimen antes de subir.
+// La misma comprobación se repite al pulsar Publicar, por si el archivo llegó por otro camino.
+function filtrarPorPeso(files) {
+    const MAX_VIDEO = 200 * 1024 * 1024;
+    const pesa = (f) => !f.type.startsWith('image/') && (f.size > MAX_VIDEO || (!!estado.destino && f.size > LIMITE_PRIVADO));
+    files.filter(pesa).slice(0, 3).forEach((f) => mostrarToast(tx(estado.destino && f.size <= MAX_VIDEO ? '"{nombre}" pesa más de 19MB (el máximo en álbumes privados)' : '"{nombre}" pesa más de 200MB', { nombre: f.name }), 'warning'));
+    return files.filter((f) => !pesa(f));
+}
 $('video-archivo').addEventListener('change', (e) => {
     if (!estado.subiendo) limpiarCola(); // elegiste otros archivos: la cola anterior ya no aplica
-    estado.seleccion = [...e.target.files]; // un FileList no se puede modificar; esta copia sí (para quitar o reemplazar por la versión editada)
+    estado.seleccion = filtrarPorPeso([...e.target.files]); // un FileList no se puede modificar; esta copia sí (para quitar o reemplazar por la versión editada)
     renderPrevias();
 });
 
@@ -1005,11 +1068,11 @@ function recibirArchivos(lista) {
     const album = destino ? null : albumPubParaSubir();
     if (estado.vista === 'albumes' && albumActivoId && !album) { mostrarToast('Solo quien creó el álbum puede añadir fotos y videos.', 'warning'); return true; }
     cambiarTab('archivo');
+    abrirSubida(destino, album); // ANTES de soltar los archivos en el formulario: así la comprobación de peso ya sabe si el destino es un álbum privado
     const dt = new DataTransfer(); // un <input type="file"> solo acepta archivos a través de un DataTransfer
     files.forEach((f) => dt.items.add(f));
     $('video-archivo').files = dt.files;
     $('video-archivo').dispatchEvent(new Event('change')); // para que se actualice el texto "N archivos"
-    abrirSubida(destino, album);
     $('video-titulo').focus();
     return true;
 }
@@ -1136,8 +1199,8 @@ function cambiarVista(v, conservarAlbum = false) {
     if (v === 'reportes') pintarReportes();
     // Solo cuando se entra o se sale de un álbum la galería empieza limpia (sin la búsqueda ni el filtro del contexto anterior).
     const ctx = enAlbum ? albumActivoId : '';
-    if (ctx !== ctxAlbumActual) { ctxAlbumActual = ctx; estado.busqueda = ''; $('buscador').value = ''; estado.filtro = 'todo'; marcarFiltro(); estado.pagina = 1; }
-    mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
+    if (ctx !== ctxAlbumActual) { ctxAlbumActual = ctx; estado.busqueda = ''; $('buscador').value = ''; estado.filtro = 'todo'; marcarFiltro(); estado.pagina = 1; escucharItemsAlbum(ctx || null); }
+    actualizarCargarMas(); mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
 }
 document.querySelectorAll('.vista').forEach((b) => b.addEventListener('click', () => cambiarVista(b.dataset.vista)));
 
@@ -1404,7 +1467,7 @@ $('visor-prev').addEventListener('click', () => moverVisor(-1));
 $('visor-next').addEventListener('click', () => moverVisor(1));
 document.addEventListener('keydown', (e) => { if ($('visor-priv').classList.contains('active')) { if (e.key === 'ArrowRight') moverVisor(1); if (e.key === 'ArrowLeft') moverVisor(-1); } });
 function cerrarPrivTop() { // Escape cierra el modal de álbumes que esté arriba
-    for (const id of ['reporte-modal', 'visor-priv', 'coment-modal', 'ap-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
+    for (const id of ['privacidad-modal', 'reporte-modal', 'visor-priv', 'coment-modal', 'ap-modal', 'desbloqueo-modal', 'codigo-modal', 'album-modal']) {
         if ($(id).classList.contains('active')) { if (id === 'visor-priv') cerrarVisor(); else if (id === 'coment-modal') cerrarComentarios(); else $(id).classList.remove('active'); return true; }
     }
     return false;
@@ -1452,7 +1515,7 @@ async function subirPrivado(job, abortado) {
 // =====================================================================
 const TIPOS_NOVEDAD = { version: 'Versión', proximamente: 'Próximamente', evento: 'Evento', aviso: 'Aviso' };
 const msNovedad = (n) => n.fecha?.toMillis?.() ?? Date.now(); // mientras el servidor aún no pone la hora, se usa la del reloj local
-onSnapshot(query(collection(db, 'novedades'), orderBy('fecha', 'desc')), (snap) => {
+onSnapshot(query(collection(db, 'novedades'), orderBy('fecha', 'desc'), limit(30)), (snap) => { // las 30 más recientes bastan; no se leen todas las demás
     novState.lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     pintarNovedades(); actualizarPuntoNovedades();
 }, (err) => { console.error(err); mostrarToast('Error al cargar las novedades', 'error'); });
@@ -1592,7 +1655,7 @@ $('form-coment').addEventListener('submit', async (e) => {
 // papelera, lightbox y enlaces sin escribir nada de eso otra vez. Ver un álbum = la misma galería, filtrada.
 // (Son "function" y no "const" a propósito: algunas se llaman muy pronto, antes de que el resto del archivo termine de ejecutarse.)
 // =====================================================================
-function albumPorId(id) { return albumesPub.lista.find((a) => a.id === id); }
+function albumPorId(id) { return albumesPub.lista.find((a) => a.id === id) || albumesPub.extra.get(id); }
 function albumExiste(id) { return !!albumPorId(id); }
 function puedeEditarAlbum(a) { return !!a && !!estado.user && (a.uid === estado.user.uid || esAdmin()); } // las reglas lo vuelven a comprobar en el servidor
 function albumPubParaSubir() { const a = albumActivoId && albumPorId(albumActivoId); return puedeEditarAlbum(a) ? { id: a.id, titulo: a.titulo } : null; }
@@ -1600,21 +1663,31 @@ function albumPubParaSubir() { const a = albumActivoId && albumPorId(albumActivo
 // Si su álbum ya no existe, vuelven a la general. Mientras los álbumes no han cargado, las de álbum se esconden (así no parpadean en la general).
 function perteneceAVista(i) {
     if (albumActivoId) return i.album === albumActivoId;
-    return !(i.album && (!albumesPub.listo || albumExiste(i.album)));
+    return !(i.album && (!albumesPub.listo || albumesPub.hayMas || albumExiste(i.album))); // con la lista de álbumes recortada, uno que no vemos puede existir: no se trata como "huérfana"
+}
+function textoConteo(a, n) { // con la galería recortada, el número de un álbum que no estás mirando puede quedarse corto: se muestra con "+"
+    if (fuentes.hayMas && a.id !== albumActivoId) return n === 0 ? tx('Ver el álbum') : tx('{n}+ elementos', { n });
+    return n === 0 ? tx('Álbum vacío') : n === 1 ? tx('1 elemento') : tx('{n} elementos', { n });
 }
 function resumenAlbum(a) {
     const its = estado.items.filter((i) => i.album === a.id && !i.borrado);
     return { n: its.length, portada: its.find((i) => i.thumb) || its.find((i) => detectarTipo(i.url, i.tipo) === 'imagen') || null };
 }
-onSnapshot(query(collection(db, 'albumesPublicos'), orderBy('fecha', 'desc')), (snap) => {
+function suscribirAlbumes() {
+albumesPub.unsub?.();
+albumesPub.unsub = onSnapshot(query(collection(db, 'albumesPublicos'), orderBy('fecha', 'desc'), limit(albumesPub.limite)), (snap) => {
     albumesPub.lista = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    const primera = !albumesPub.listo; albumesPub.listo = true;
+    const primera = !albumesPub.listo; albumesPub.listo = true; albumesPub.hayMas = snap.size >= albumesPub.limite; actualizarMasAlbumes();
     if (albumActivoId && !albumExiste(albumActivoId)) { // lo borraron mientras lo mirabas
         albumActivoId = null; if (estado.vista === 'albumes') { cambiarVista('albumes'); mostrarToast('Este álbum ya no existe', 'warning'); }
     }
     mostrarPagina(); pintarAlbumesPub(); actualizarBannerAlbum();
     if (primera) { irAPublicacion(); abrirAlbumPorHash(); } // si entraron por un enlace #p/<id> o #a/<id>, ahora ya sabemos adónde ir
 }, (err) => { console.error(err); albumesPub.listo = true; mostrarPagina(); mostrarToast('Error al cargar los álbumes', 'error'); });
+}
+suscribirAlbumes();
+function actualizarMasAlbumes() { $('ap-mas').hidden = !albumesPub.hayMas; $('ap-mas').disabled = false; }
+$('ap-mas').addEventListener('click', () => { $('ap-mas').disabled = true; albumesPub.limite += 50; suscribirAlbumes(); });
 
 function pintarAlbumesPub() {
     $('ap-vacio').hidden = albumesPub.lista.length > 0;
@@ -1626,7 +1699,7 @@ function pintarAlbumesPub() {
             el('div', { class: 'ap-portada' }, portada ? im : icono('far fa-images')),
             el('div', { class: 'ap-info' },
                 el('strong', { text: a.titulo }), // el título lo escribió un usuario: solo textContent
-                el('span', { class: 'ap-meta', text: n === 0 ? tx('Álbum vacío') : n === 1 ? tx('1 elemento') : tx('{n} elementos', { n }) }),
+                el('span', { class: 'ap-meta', text: textoConteo(a, n) }),
                 el('span', { class: 'ap-meta', text: fmtFecha(a.fecha?.toMillis?.() ?? Date.now()) }),
                 estado.user && a.uid === estado.user.uid ? el('span', { class: 'ap-meta ap-tuyo', text: tx('Tuyo') }) : null));
     }));
@@ -1645,7 +1718,11 @@ function abrirAlbumPub(id, escribirHash = true) {
     document.documentElement.scrollTop = 0;
 }
 const leerHashAlbum = () => (location.hash.match(/^#a\/([\w-]+)$/) || [])[1] || null;
-function abrirAlbumPorHash() { const id = leerHashAlbum(); if (id && albumExiste(id) && albumActivoId !== id) abrirAlbumPub(id, false); }
+function abrirAlbumPorHash() {
+    const id = leerHashAlbum(); if (!id || albumActivoId === id) return;
+    if (albumExiste(id)) abrirAlbumPub(id, false);
+    else if (albumesPub.listo && albumesPub.hayMas && !albumesPub.faltan.has(id)) asegurarAlbum(id).then((a) => { if (a) abrirAlbumPub(id, false); }); // un álbum antiguo, fuera de los cargados
+}
 window.addEventListener('hashchange', () => abrirAlbumPorHash());
 $('ap-volver').addEventListener('click', () => cambiarVista('albumes'));
 async function compartirAlbum(a) {
@@ -1766,9 +1843,18 @@ function actualizarTabReportes() {
     n.textContent = String(abiertos.length); n.hidden = abiertos.length === 0;
 }
 $('rep-filtro').addEventListener('change', () => { reportesAdmin.filtro = $('rep-filtro').value; pintarReportes(); });
-function reporteExiste(r) { // ¿lo reportado sigue estando en el sitio?
-    if (r.tipo === 'publicacion') return estado.items.some((i) => i.id === r.objetoId && !i.borrado);
-    if (r.tipo === 'album') return albumExiste(r.objetoId);
+function reporteExiste(r) { // ¿lo reportado sigue estando en el sitio? Si no está cargado, se pide suelto (y mientras tanto se asume que sí)
+    if (r.tipo === 'publicacion') {
+        const item = estado.items.find((i) => i.id === r.objetoId);
+        if (item) return !item.borrado;
+        if (!fuentes.faltan.has(r.objetoId)) { asegurarItem(r.objetoId).then(() => pintarReportes()); return true; }
+        return false;
+    }
+    if (r.tipo === 'album') {
+        if (albumExiste(r.objetoId)) return true;
+        if (albumesPub.hayMas && !albumesPub.faltan.has(r.objetoId)) { asegurarAlbum(r.objetoId).then(() => pintarReportes()); return true; }
+        return false;
+    }
     return true; // un comentario no se puede comprobar sin abrir su publicación: se intenta y, si no existe, el servidor responde
 }
 function pintarReportes() {
@@ -1849,5 +1935,14 @@ function aplicarIdioma(l, guardar = true) {
 }
 $('btn-idioma').addEventListener('click', () => aplicarIdioma(idiomaActual() === 'es' ? 'en' : 'es'));
 aplicarIdioma(idiomaInicial(), false); // al cargar: el idioma guardado o, si no hay, el del navegador (sin guardarlo todavía)
+
+// ---------- Privacidad y reglas (resumen informativo, no es un documento legal) ----------
+$('btn-privacidad').addEventListener('click', () => $('privacidad-modal').classList.add('active'));
+$('privacidad-cerrar').addEventListener('click', () => $('privacidad-modal').classList.remove('active'));
+
+// ---------- App instalable (PWA): el service worker se registra al terminar de cargar la página ----------
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch((e) => console.warn('No se pudo registrar el service worker:', e)); });
+}
 
 console.log('%cPollita Feliz', 'color:#e91e63;font-size:14px;font-weight:bold;');

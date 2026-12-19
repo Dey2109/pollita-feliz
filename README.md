@@ -10,6 +10,9 @@ PollitaF/
 ├── index.html            Página única: portada, galería, álbumes privados, modales y lightbox
 ├── 404.html              Página de error con la misma estética (sirve en cualquier ruta)
 ├── manifest.webmanifest  Datos para instalar el sitio como app
+├── sw.js                 Service worker (hace instalable el sitio): red primero, copia solo si no hay conexión
+├── _headers              Cabeceras de Netlify (sw.js y el manifiesto nunca se quedan guardados)
+├── _redirects            Regla de Netlify para mostrar 404.html en rutas inexistentes
 ├── css/
 │   └── style.css         Todo el diseño (variables de color al inicio)
 ├── js/
@@ -41,6 +44,18 @@ PollitaF/
 Una llave maestra aleatoria cifra cada archivo en el navegador; esa llave se guarda "envuelta" con tu frase o PIN y con una clave de
 recuperación. Sin el secreto y sin la clave de recuperación, **nadie** puede recuperar el contenido. Se bloquean solos por inactividad.
 Para apagar la función: `ALBUMES_PRIVADOS = false` en `js/script.js`.
+
+## Versión 1.0.2-beta (novedades)
+- **Carga por tramos:** la galería pide las 150 publicaciones más recientes (y 50 álbumes, 30 novedades) en lugar de toda la base de datos; "Cargar más" trae el resto.
+  Un álbum, un enlace `#p/` o un reporte sobre algo antiguo se rescatan con su propia consulta. Los conteos de álbumes se muestran con "+" cuando hay más sin cargar.
+  Límites a tener presentes: la búsqueda y el detector de duplicados solo miran lo cargado.
+- **Service worker (`sw.js`):** el navegador ofrece instalar el sitio como app. Estrategia red primero; sin conexión solo abre el "cascarón" (las fotos y Firebase necesitan Internet).
+- **Worker:** el `file_id` de un video se acepta venga como `document`, `video`, `animation` o `video_note`. El motivo real de un rechazo de Telegram queda en los registros de Cloudflare.
+- **Peso:** el aviso de archivo demasiado grande sale al elegirlo (200 MB en público, 19 MB en álbumes privados; las imágenes se recomprimen y no cuentan).
+- **Privacidad y reglas:** botón en el pie con un resumen informativo (no es un documento legal) y aviso de reCAPTCHA. Desde el 2 de abril de 2026 Google pide que el aviso diga solo
+  «This site is protected by reCAPTCHA» y que NO enlace su Política ni sus Términos. Si cambias lo que el sitio guarda o a qué servicios llama, actualiza ese resumen: una prueba lo vigila.
+- **Traducciones:** la prueba ahora revisa todos los argumentos de los modales de confirmación.
+- No hay cambios en las reglas de Firestore.
 
 ## Reportes y moderación
 - Botón de bandera en publicaciones, comentarios y álbumes ajenos. Motivos: menores, ilegal, sexual, violencia, acoso, privacidad, derechos de autor, spam, otro.

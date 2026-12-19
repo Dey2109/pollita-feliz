@@ -105,6 +105,10 @@ async function excedeKV(env, clave, limite) {
 }
 const demasiadas = (cors) => json({ error: 'Demasiadas solicitudes. Espera unos segundos.' }, 429, { ...cors, 'Retry-After': '10' });
 
+// El file_id no siempre viene en "document": al inspeccionar un .mp4 (sobre todo grabaciones de pantalla sin audio), Telegram puede describirlo
+// como "video" o "animation". Los tres sirven igual con getFile, así que se acepta el primero que exista.
+const idDeArchivo = (resultado) => resultado?.document?.file_id || resultado?.video?.file_id || resultado?.animation?.file_id || resultado?.video_note?.file_id || null;
+
 async function subir(req, env, cors, origenOk) {
     if (!origenOk) return json({ error: 'Origen no permitido' }, 403, cors);
     // Primero la IP (antes de gastar cálculo en verificar la sesión): corta también a quien ni siquiera trae una sesión válida.
@@ -133,8 +137,12 @@ async function subir(req, env, cors, origenOk) {
     fd.append('disable_notification', 'true');
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: 'POST', body: fd });
     const data = await r.json().catch(() => ({}));
-    const fileId = data.result?.document?.file_id;
-    if (!data.ok || !fileId) return json({ error: 'Telegram rechazó el archivo' }, 502, cors);
+    const fileId = idDeArchivo(data.result);
+    if (!data.ok || !fileId) {
+        // El motivo real (p. ej. "file is too big") queda en los registros de Cloudflare, no en la respuesta: el navegador solo recibe un mensaje genérico.
+        console.error('Telegram rechazó el archivo:', data.error_code, String(data.description || 'sin descripción').slice(0, 200));
+        return json({ error: 'Telegram rechazó el archivo' }, 502, cors);
+    }
     return json({ fileId }, 200, cors); // el file_id no caduca: es lo único que guarda tu base de datos
 }
 

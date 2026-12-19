@@ -5,7 +5,7 @@ service cloud.firestore {
     // Admin = SOLO tu UID (el identificador único de tu usuario en Firebase Auth).
     // Authentication -> Users -> columna "User UID". No depende de verificar el correo.
     function esAdmin() {
-      return request.auth != null && request.auth.uid == 'TU-UID-DE-ADMIN';
+      return request.auth != null && request.auth.uid == 'YVw96YRMONguVjB3UDl1tBv0kD93';
     }
 
     // Ruta al documento "limites/<uid>": guarda cuándo subió algo esa persona por última vez.

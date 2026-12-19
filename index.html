@@ -11,7 +11,7 @@
     <meta property="og:site_name" content="Pollita Feliz">
     <meta property="og:title" content="Pollita Feliz">
     <meta property="og:description" content="Un rollo de recuerdos para revelar entre todos.">
-    <meta property="og:image" content="https://dey2109.github.io/pollita-feliz/img/preview.png">
+    <meta property="og:image" content="https://pollita-f.netlify.app/img/preview.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:locale" content="es_ES">
@@ -109,6 +109,7 @@
                 <span id="pagina-info" aria-live="polite">1 / 1</span>
                 <button id="btn-siguiente" aria-label="Página siguiente" data-i18n-attr="aria-label"><i class="fas fa-chevron-right"></i></button>
             </div>
+            <button type="button" id="btn-cargar-mas" class="btn-cancel btn-cargar-mas" hidden data-i18n>Cargar más publicaciones</button>
 
             <p id="empty-state" class="empty" style="display:none;">🐣 Aún no hay nada. Sé el primero.</p>
         </div>
@@ -119,6 +120,7 @@
             <p class="priv-intro" data-i18n>Colecciones con título, como «Mis vacaciones». Cualquiera puede crear un álbum y subirle fotos y videos para todos.</p>
             <div class="priv-acciones"><button type="button" id="ap-crear" class="btn-add"><i class="fas fa-plus"></i> <span data-i18n>Crear álbum</span></button></div>
             <div id="ap-lista" class="ap-lista"></div>
+            <div class="ap-mas-envoltura"><button type="button" id="ap-mas" class="btn-cancel" hidden data-i18n>Cargar más álbumes</button></div>
             <p id="ap-vacio" class="empty" hidden data-i18n>Aún no hay álbumes públicos. ¡Crea el primero!</p>
         </section>
 
@@ -289,6 +291,30 @@
         </div>
     </div>
 
+    <!-- PRIVACIDAD Y REGLAS (resumen informativo) -->
+    <div id="privacidad-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="privacidad-titulo">
+        <div class="modal-box privacidad-box">
+            <button type="button" class="modal-close" id="privacidad-cerrar" aria-label="Cerrar" data-i18n-attr="aria-label">&times;</button>
+            <h3 id="privacidad-titulo" data-i18n>Privacidad y reglas</h3>
+            <h4 data-i18n>Tu privacidad</h4>
+            <ul>
+                <li data-i18n>Entras con un identificador anónimo: no pedimos nombre, correo ni contraseña.</li>
+                <li data-i18n>No usamos publicidad ni analítica ni cookies de rastreo. reCAPTCHA usa una cookie necesaria (_GRECAPTCHA) para distinguir personas de robots.</li>
+                <li data-i18n>Los álbumes privados se cifran en tu navegador: ni nosotros ni los proveedores podemos ver su contenido.</li>
+                <li data-i18n>Las fotos JPG, PNG y WebP pierden sus metadatos (incluida la ubicación GPS) antes de subirse. Los GIF y los videos no: revísalos antes de publicar.</li>
+                <li data-i18n>En tu navegador solo guardamos tus preferencias (idioma, tema, lo que ya leíste).</li>
+                <li data-i18n>Para funcionar usamos Google (Firebase y reCAPTCHA), Cloudflare, Telegram y Catbox: reciben tu dirección IP cuando te entregan el sitio o los archivos.</li>
+            </ul>
+            <h4 data-i18n>Reglas del sitio</h4>
+            <ul>
+                <li data-i18n>Publica solo lo que tienes derecho a compartir.</li>
+                <li data-i18n>No se permite contenido sexual o desnudez, menores en riesgo, violencia, acoso, datos personales de otras personas, estafas, spam ni nada ilegal.</li>
+                <li data-i18n>Si ves algo que incumple las reglas, repórtalo con el botón de bandera. Podemos quitar lo que las incumpla.</li>
+            </ul>
+            <p class="privacidad-nota" data-i18n>Este es un resumen informativo. Las políticas formales llegarán en una próxima versión.</p>
+        </div>
+    </div>
+
     <!-- COMENTARIOS de una publicación -->
     <div id="coment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="coment-titulo">
         <div class="modal-box coment-box">
@@ -452,7 +478,8 @@
 
     <footer>
         <p data-i18n>&copy; 2026 Pollita Feliz · revelado con cariño</p>
-        <p class="pie-links"><button id="btn-tutorial" data-i18n>¿Cómo funciona?</button><button id="btn-atajos" data-i18n>Atajos de teclado</button></p>
+        <p class="pie-links"><button id="btn-tutorial" data-i18n>¿Cómo funciona?</button><button id="btn-atajos" data-i18n>Atajos de teclado</button><button id="btn-privacidad" data-i18n>Privacidad y reglas</button></p>
+        <p class="pie-recaptcha" data-i18n>Este sitio está protegido por reCAPTCHA.</p>
     </footer>
 
     <script type="module" src="js/script.js"></script>

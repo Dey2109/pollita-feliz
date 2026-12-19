@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Pruebas de la página (sin Internet ni Firebase). Uso: cd tests && npm install && npm test",
   "scripts": {
-    "test": "node albumes-publicos.test.mjs && node novedades-comentarios.test.mjs && node reportes.test.mjs && node traducciones.test.mjs"
+    "test": "node albumes-publicos.test.mjs && node novedades-comentarios.test.mjs && node reportes.test.mjs && node limites.test.mjs && node sw.test.mjs && node peso-privacidad-worker.test.mjs && node traducciones.test.mjs"
   },
   "devDependencies": {
     "jsdom": "^26.1.0"

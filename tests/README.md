@@ -13,6 +13,9 @@ npm test
 | `albumes-publicos.test.mjs` | crear, abrir, editar, eliminar álbumes; subir dentro de uno; enlaces `#a/` y `#p/`; permisos en la interfaz; inglés |
 | `novedades-comentarios.test.mjs` | novedades (solo admin) y comentarios |
 | `reportes.test.mjs` | botón de reportar, panel del admin (urgentes primero, acciones) y reglas de los reportes |
+| `limites.test.mjs` | carga por tramos: 150 publicaciones de golpe, "Cargar más", álbumes antiguos, enlaces a cosas antiguas, reportes |
+| `sw.test.mjs` | service worker: red primero, copia sin conexión, no toca Firebase ni el Worker |
+| `peso-privacidad-worker.test.mjs` | aviso de peso al elegir archivo, modal de privacidad, reCAPTCHA, `file_id` del Worker, cabeceras de despliegue |
 | `traducciones.test.mjs` | que TODO texto nuevo tenga traducción y no quede español visible en inglés |
 | `harness.mjs` | el "navegador de mentira" que usan las demás |
 
